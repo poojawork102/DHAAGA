@@ -5,6 +5,7 @@ EXPLAIN THIS FILE (for Q&A):
   Day 2 endpoints:
     GET /health                 is the API up, is the database reachable, which model is active
     GET /model/card             the model's test metrics and thresholds (shown in the officer console)
+    GET /model/card/real        the same method benchmarked on real Indian audit data (UCI)
     GET /units                  the synthetic cluster, with each unit's score and track
     GET /units/{unit_id}/score  one unit: score, track (friction / review / fraud_review), top-3 reasons
   The loops (prevent, resolve, triage, protect) are added on Days 3-4.
@@ -77,6 +78,15 @@ def health():
 def model_card():
     _, card = load_model()
     return card
+
+
+@app.get("/model/card/real")
+def model_card_real():
+    """Same method benchmarked on real Indian audit data (UCI, 777 firms)."""
+    path = Path(__file__).resolve().parent.parent / "ml" / "model_card_real.json"
+    if not path.exists():
+        raise HTTPException(404, "real-data benchmark not run yet")
+    return json.loads(path.read_text())
 
 
 def public_unit(u: dict) -> dict:

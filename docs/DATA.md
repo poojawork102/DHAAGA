@@ -27,3 +27,15 @@ cd backend
 python ml\train_real.py
 ```
 4. Commit `backend\ml\model_card_real.json`. The dataset is public, but cite it: Hooda, N., Bawa, S., Rana, P. S. (2018), *Fraudulent Firm Classification: A Case Study of an External Audit*, Applied Artificial Intelligence.
+
+## Real-data benchmark result (run 23 Dec 2026)
+
+| Metric | Value |
+|---|---|
+| Firms | 776 (305 high-risk) |
+| 5-fold CV AUC | 0.998 |
+| Precision / recall at 0.70 | 0.987 / 0.974 |
+| Wrongful flags per 100 honest firms | 0.85 |
+| Top reasons | TOTAL discrepancy, Money_Value, District_Loss |
+
+**Honest caveat.** The label `Risk` is exactly `Audit_Risk > 1`, which the auditors computed from these same raw fields (checked: 100% match). The high AUC means the model re-learns the auditors' rule. It shows our method (tabular model + plain-language reasons) runs on real Indian firm data. It does **not** show fraud detection. Labelled GST fraud data is confidential under CGST Section 158. That is the research gap, and why the live demo uses a calibrated synthetic cluster.

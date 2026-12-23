@@ -22,3 +22,9 @@ def test_score_shell_has_reasons():
 
 def test_unknown_unit_404():
     assert client.get("/units/X-999/score").status_code == 404
+
+
+def test_real_benchmark_card():
+    r = client.get("/model/card/real")
+    assert r.status_code == 200
+    assert r.json()["firms"] > 700

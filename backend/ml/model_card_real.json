@@ -1,0 +1,67 @@
+{
+  "dataset": "UCI Audit Data (Hooda et al., 2018): 777 real Indian firms, Auditor Office of India, 2015-16",
+  "purpose": "Real-data benchmark of the DHAAGA method; not GST returns",
+  "features_used": [
+    "Sector_score",
+    "PARA_A",
+    "PARA_B",
+    "TOTAL",
+    "numbers",
+    "Money_Value",
+    "District_Loss",
+    "History"
+  ],
+  "dropped_as_leaky": [
+    "Score",
+    "Inherent_Risk",
+    "CONTROL_RISK",
+    "Detection_Risk",
+    "Audit_Risk",
+    "Score_A",
+    "Score_B",
+    "Score_MV",
+    "Risk_A",
+    "Risk_B",
+    "Risk_C",
+    "Risk_D",
+    "RiSk_E",
+    "Risk_F",
+    "PROB",
+    "Prob"
+  ],
+  "firms": 776,
+  "positives": 305,
+  "cv_auc": 0.998,
+  "precision_at_0.70": 0.987,
+  "recall_at_0.70": 0.974,
+  "wrongful_flags_per_100_honest_firms": 0.85,
+  "top_reasons_overall": [
+    {
+      "feature": "TOTAL",
+      "reason": "Total discrepancy amount is high",
+      "mean_abs_shap": 2.875
+    },
+    {
+      "feature": "Money_Value",
+      "reason": "High amount of money involved in past misstatements",
+      "mean_abs_shap": 2.081
+    },
+    {
+      "feature": "District_Loss",
+      "reason": "District has a history of losses",
+      "mean_abs_shap": 1.952
+    },
+    {
+      "feature": "PARA_B",
+      "reason": "Large discrepancy in unplanned spending (para B)",
+      "mean_abs_shap": 0.464
+    },
+    {
+      "feature": "PARA_A",
+      "reason": "Large discrepancy in planned spending (para A)",
+      "mean_abs_shap": 0.228
+    }
+  ],
+  "honest_caveat": "The label 'Risk' is exactly Audit_Risk > 1, a formula the auditors computed from these same raw fields (checked: 100% match). So AUC 0.998 means the model re-learns the auditors' scoring rule, not hidden fraud. It proves the pipeline (tabular risk model + plain-language SHAP reasons) works on real Indian firm data; it does not prove fraud detection. Real labelled GST fraud data is confidential (CGST s.158) - that is the research gap.",
+  "license": "CC BY 4.0 (UCI Machine Learning Repository, Audit Data, Hooda et al. 2018)"
+}
