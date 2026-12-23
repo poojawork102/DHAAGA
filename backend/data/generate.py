@@ -53,7 +53,7 @@ def make_unit(rng: random.Random, unit_id: str, archetype: str) -> dict:
             karigars=max(4, int(looms * rng.uniform(0.6, 0.9))),
             reg_age_months=rng.randint(24, 180),
             shared_links=rng.choice([0, 0, 0, 0, 1]),
-            power_kwh_month=looms * rng.uniform(380, 620),
+            power_kwh_month=looms * rng.uniform(180, 300),  # calibrated: 24-loom unit pays ~Rs 23-25k/month
             round_invoice_share=round(rng.uniform(0.02, 0.15), 3),
             supplier_risk=round(rng.uniform(0.0, 0.08), 3),
             itc04_missed=0 if archetype == "clean" else rng.choice([0, 1, 1, 2]),
@@ -66,7 +66,7 @@ def make_unit(rng: random.Random, unit_id: str, archetype: str) -> dict:
             if rng.random() < 0.25:
                 unit["shared_links"] = rng.randint(1, 2)
             if rng.random() < 0.2:
-                unit["power_kwh_month"] = looms * rng.uniform(120, 300)
+                unit["power_kwh_month"] = looms * rng.uniform(90, 160)
             if rng.random() < 0.15:
                 unit["reg_age_months"] = rng.randint(6, 20)
             if rng.random() < 0.2:  # one of their suppliers got cancelled
@@ -84,7 +84,7 @@ def make_unit(rng: random.Random, unit_id: str, archetype: str) -> dict:
         )
         if rng.random() < 0.25:  # careful shells hide some signals
             unit["shared_links"] = rng.randint(0, 2)
-            unit["power_kwh_month"] = looms * rng.uniform(100, 260)
+            unit["power_kwh_month"] = looms * rng.uniform(60, 140)
             unit["careful"] = True
     elif archetype == "hidden":
         looms = rng.randint(10, 30)
@@ -92,7 +92,7 @@ def make_unit(rng: random.Random, unit_id: str, archetype: str) -> dict:
             looms=looms, karigars=rng.randint(0, 4),
             reg_age_months=rng.randint(6, 30),
             shared_links=rng.randint(1, 4),
-            power_kwh_month=looms * rng.uniform(40, 220),
+            power_kwh_month=looms * rng.uniform(30, 120),
             round_invoice_share=round(rng.uniform(0.1, 0.3), 3),
             supplier_risk=round(rng.uniform(0.05, 0.25), 3),
             itc04_missed=0, free_looms=0,
@@ -105,7 +105,7 @@ def make_unit(rng: random.Random, unit_id: str, archetype: str) -> dict:
             looms=looms, karigars=int(looms * 0.6),
             reg_age_months=rng.randint(30, 60),
             shared_links=0,
-            power_kwh_month=looms * rng.uniform(300, 450),
+            power_kwh_month=looms * rng.uniform(170, 260),
             round_invoice_share=round(rng.uniform(0.08, 0.15), 3),
             supplier_risk=round(rng.uniform(0.02, 0.06), 3),
             itc04_missed=1, free_looms=0,
@@ -180,7 +180,7 @@ def build_cluster(seed: int = 112) -> dict:
 
     # Make A-112 match the deck exactly: 24 looms, 18 karigars, missed one ITC-04.
     a112 = next(u for u in units if u["unit_id"] == "A-112")
-    a112.update(looms=24, karigars=18, itc04_missed=1, power_kwh_month=24 * 510, free_looms=0)
+    a112.update(looms=24, karigars=18, itc04_missed=1, power_kwh_month=24 * 230, free_looms=0)
     # Shells share phones/banks with each other (Cluster Radar finds this ring).
     ring = ["S-201", "S-202", "S-203", "S-204"]
     for u in units:

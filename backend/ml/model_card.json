@@ -16,9 +16,9 @@
     "fraud_above": 0.7
   },
   "test_cases": 1000,
-  "auc": 0.965,
+  "auc": 0.968,
   "precision_at_fraud_band": 0.976,
-  "recall_at_fraud_band": 0.927,
+  "recall_at_fraud_band": 0.916,
   "wrongful_flags_per_100_friction_units": 0.0,
   "note": "Trained on synthetic data only. Needs a department pilot on real data before use."
 }

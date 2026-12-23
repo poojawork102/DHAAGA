@@ -1,4 +1,5 @@
 # Local only: training + tests (not deployed)
 -r requirements.txt
 scikit-learn
+pandas
 pytest
