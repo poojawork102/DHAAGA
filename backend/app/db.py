@@ -14,6 +14,7 @@ import os
 from pathlib import Path
 
 from app import ledger
+from app.auth import DEMO_PASSWORD, hash_password
 
 ROOT = Path(__file__).resolve().parents[1]
 URL_KEYS = ("DATABASE_URL", "DHAAGA_DATABASE_URL", "POSTGRES_URL", "DHAAGA_POSTGRES_URL")
@@ -58,7 +59,8 @@ def _load(cur, data: dict) -> None:
         """INSERT INTO karigars (worker_id, unit_id, name, skill, migrant, home_state, status)
            VALUES (%(worker_id)s,%(unit_id)s,%(name)s,%(skill)s,%(migrant)s,%(home_state)s,%(status)s)""",
         data["workers"])
-    cur.executemany("INSERT INTO users (user_id, name, role, unit_id) VALUES (%s,%s,%s,%s)", USERS)
+    cur.executemany("INSERT INTO users (user_id, name, role, unit_id, password_hash) VALUES (%s,%s,%s,%s,%s)",
+                    [(*u, hash_password(DEMO_PASSWORD)) for u in USERS])
     model_json = (ROOT / "ml" / "model.json").read_text()
     card = (ROOT / "ml" / "model_card.json").read_text()
     cur.execute("INSERT INTO model_versions (version, model_json, card, active) VALUES (%s,%s,%s,TRUE)",
@@ -77,6 +79,10 @@ def seed(truncate: bool = False) -> dict:
         else:
             cur.execute("SELECT count(*) FROM units")
             if cur.fetchone()[0] > 0:
+                cur.execute("SELECT user_id FROM users WHERE password_hash IS NULL")
+                for (uid,) in cur.fetchall():   # databases seeded before sign-in existed
+                    cur.execute("UPDATE users SET password_hash=%s WHERE user_id=%s",
+                                (hash_password(DEMO_PASSWORD), uid))
                 return {"seeded": False, "reason": "already has data"}
         _load(cur, data)
     return {"seeded": True, "units": len(data["units"]), "returns": len(data["returns"]),

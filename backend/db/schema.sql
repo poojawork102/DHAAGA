@@ -17,6 +17,7 @@ CREATE TABLE IF NOT EXISTS users (
     role        TEXT NOT NULL CHECK (role IN ('owner', 'ca', 'officer', 'dic')),
     unit_id     TEXT                            -- set for owners only
 );
+ALTER TABLE users ADD COLUMN IF NOT EXISTS password_hash TEXT;   -- PBKDF2, see app/auth.py
 
 CREATE TABLE IF NOT EXISTS units (
     unit_id             TEXT PRIMARY KEY,        -- A-112, S-202 ...

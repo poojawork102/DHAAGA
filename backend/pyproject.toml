@@ -9,6 +9,8 @@ dependencies = [
     "psycopg[binary]==3.2.*",
     "langgraph",
     "google-genai",
+    "PyJWT==2.*",
+    "python-dotenv",
 ]
 
 [tool.vercel]

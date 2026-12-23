@@ -16,6 +16,10 @@ EXPLAIN THIS FILE (for Q&A):
 
 import json
 import os
+
+from dotenv import load_dotenv
+
+load_dotenv()   # local runs read backend/.env; on Vercel the env vars are set in the project
 from functools import lru_cache
 from pathlib import Path
 

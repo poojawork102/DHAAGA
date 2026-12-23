@@ -1,5 +1,35 @@
 # How to run and test DHAAGA (Days 1-3)
 
+## 0. The website on your laptop (start here)
+
+Needs Python 3.12 and Node.js 20+ (LTS) installed on Windows.
+
+1. Make sure `backend\.env` exists (copy `backend\.env.example` and fill in `DATABASE_URL`; add `GEMINI_API_KEY`
+   for live AI, or leave it empty to use the pre-written answers).
+2. Double-click `start-dhaaga.bat` in the DHAAGA folder. First run installs packages (a few minutes).
+3. The browser opens http://localhost:3000. Every demo account's password is `dhaaga@2026`.
+
+| # | Sign in as | Page | Do | Expect |
+|---|---|---|---|---|
+| 1 | Mohammed (owner) | WhatsApp | Paperclip, Send the sample yarn bill | AI thread draws T1 to T4, 4 issues, pay Rs 10,099 more, defer Rs 3,810 |
+| 2 | | | Listen | Message read aloud in Hindi (switch to मराठी or English first to change language) |
+| 3 | | | Approve fix | Knot turns green, Fixed before filing = 1 |
+| 4 | | | Paperclip, Forward the ITC-04 notice | Explained in your language, Reply by 14-01-2027 |
+| 5 | | | Mic (Chrome/Edge), ask "मेरा नोटिस कब तक है?" | Spoken answer from your own cases |
+| 6 | | Cluster | Drag the 3D map, tap a block | Unit score, track and top reasons |
+| 7 | CA Priya | CA workspace | Edit the reply, Save reply, tick the evidence, Sign and file, Yes | Signed and filed; the owner sees "Done" |
+| 8 | GST Officer 1 | Risk scores | Pick S-202, then S-206 | S-202 0.995 with reasons; S-206 scores as friction (the miss for the failure autopsy) |
+| 9 | anyone | Evidence log | Check the chain | All entries check out |
+| 10 | anyone | Reset demo data (sidebar, or page bottom on phones) | Reset demo | Clean slate for the next run |
+
+Phone test: on the same Wi-Fi, open `http://<laptop-IP>:3000` after setting `NEXT_PUBLIC_API_URL=http://<laptop-IP>:8000`
+in `frontend\.env.local` and starting the API with `--host 0.0.0.0`. Or use Chrome DevTools, device toolbar.
+Voice input needs Chrome or Edge and microphone permission. Reading aloud works in every modern browser;
+if Windows has no Marathi voice, a Hindi voice reads the Marathi text.
+
+The sections below test the API directly. The API now needs sign-in: call `POST /auth/login` first, then paste `Bearer <token>`
+into the **authorization** field of each endpoint in `/docs` (the old x-user field is gone).
+
 All commands are Windows Command Prompt (cmd), run from `Desktop\DHAAGA`.
 Synthetic data only. GSTINs starting `27DEMO` are fake.
 

@@ -66,7 +66,8 @@ def read_bill(state: PreventState) -> PreventState:
     bill["checks"] = checks
     return {"bill": bill, "bill_source": source,
             "steps": _step(state, "T1", "ai:bill_reader", f"Read bill {bill.get('invoice_no')} from "
-                           f"{bill.get('supplier_name')}: tax Rs {bill.get('total_tax')}", source=source)}
+                           f"{bill.get('supplier_name')}: tax Rs {int(float(bill.get('total_tax') or 0)):,}",
+                           source=source)}
 
 
 def preflight(state: PreventState) -> PreventState:
@@ -127,9 +128,12 @@ def draft_fix(state: PreventState) -> PreventState:
            "deferred_rule": RULES["16_4"]["cite"] if r["itc_claimed"] > corrected_itc else None,
            "supplier_message": None}
     if any(i["type"] == "bill_not_in_2b" for i in state["issues"]):
-        fix["supplier_message"] = (f"Namaste. Our bill {bill.get('invoice_no')} dated {bill.get('invoice_date')} "
-                                   f"(tax Rs {bill.get('total_tax')}) is not in our GSTR-2B. Please report it in "
-                                   f"your GSTR-1 this month. - Unit {state['unit']['unit_id']}")
+        d = str(bill.get("invoice_date") or "")
+        d = f"{d[8:10]}-{d[5:7]}-{d[0:4]}" if re.match(r"^\d{4}-\d{2}-\d{2}$", d) else d
+        tax = int(float(bill.get("total_tax") or 0))
+        fix["supplier_message"] = (f"Namaste. Our bill {bill.get('invoice_no')} dated {d} (tax Rs {tax:,}) is not in "
+                                   f"our GSTR-2B. Please report it in your GSTR-1 this month. Unit "
+                                   f"{state['unit']['unit_id']}, Bhiwandi.")
     message = {}
     for lang in LANGS:
         lines = [TEMPLATES[i["type"]][lang].format(**i["vars"]) for i in state["issues"]]

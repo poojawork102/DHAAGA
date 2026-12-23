@@ -57,7 +57,8 @@ def find_deadline(text: str) -> str | None:
 
 def _fallback(state: ResolveState) -> dict:
     kind, unit = state["kind"], state["unit"]
-    dl = state["deadline"] or "the date on the notice"
+    d = state["deadline"]
+    dl = f"{d[8:10]}-{d[5:7]}-{d[0:4]}" if d else "the date on the notice"
     if kind == "itc04_penalty":
         explanation = {k: v.format(deadline=dl) for k, v in NOTICE_EXPLAIN["itc04_penalty"].items()}
         reasons = ["ITC-04 for FY 2025-26 not filed although goods went to job workers",

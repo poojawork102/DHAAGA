@@ -22,11 +22,15 @@ backend/
   ml/train.py       trains XGBoost, writes model.json + model_card.json
   db/schema.sql     Postgres schema (approvals, hash-chained ledger, KPIs)
   tests/            demo-protecting tests
-frontend/           Next.js app (coming)
+frontend/           Next.js website: owner WhatsApp simulator, CA workspace, officer console, 3D cluster, evidence log
+start-dhaaga.bat    one-click local start (API + website) on Windows
 docs/PLAN.md        Round 2 build plan
 ```
 
-## Run locally (Windows cmd)
+## Run the website locally
+Double-click `start-dhaaga.bat` (needs Python 3.12, Node.js 20+, and `backend\.env`). See docs/TESTING.md.
+
+## Run the backend only (Windows cmd)
 ```
 cd backend
 python -m venv .venv

@@ -45,7 +45,7 @@ GATES = {
 
 def get_user(cur, user_id: str | None) -> dict:
     if not user_id:
-        raise GateError(401, "Send X-User with a demo login (e.g. owner-a112, ca-1, officer-1).")
+        raise GateError(401, "Sign in first")
     cur.execute("SELECT user_id, name, role, unit_id FROM users WHERE user_id=%s", (user_id,))
     row = cur.fetchone()
     if not row:

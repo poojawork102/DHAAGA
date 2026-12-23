@@ -25,12 +25,22 @@ def client():
     os.environ.pop("DATABASE_URL", None)
 
 
+_tokens = {}
+
+
 def H(user):
-    return {"X-User": user}
+    """Sign in once per demo user and send the JWT, as the website does."""
+    if user not in _tokens:
+        from fastapi.testclient import TestClient
+        from app.main import app
+        r = TestClient(app).post("/auth/login", json={"user_id": user, "password": "dhaaga@2026"})
+        assert r.status_code == 200, r.text
+        _tokens[user] = r.json()["token"]
+    return {"Authorization": f"Bearer {_tokens[user]}"}
 
 
 def test_prevent_finds_a112_mismatches(client):
-    r = client.post("/prevent/check", json={"unit_id": "A-112"}).json()
+    r = client.post("/prevent/check", json={"unit_id": "A-112"}, headers=H("owner-a112")).json()
     types = [i["type"] for i in r["issues"]]
     assert {"gstr1_3b_gap", "itc_excess_2b", "bill_not_in_2b", "itc04_due"} <= set(types)
     assert r["status"] == "waiting_owner"
@@ -41,7 +51,7 @@ def test_prevent_finds_a112_mismatches(client):
 
 
 def test_owner_gate_is_enforced(client):
-    case = client.post("/prevent/check", json={"unit_id": "A-112"}).json()["case_id"]
+    case = client.post("/prevent/check", json={"unit_id": "A-112"}, headers=H("owner-a112")).json()["case_id"]
     assert client.post(f"/cases/{case}/decide", json={"decision": "approve"}).status_code == 401
     assert client.post(f"/cases/{case}/decide", json={"decision": "approve"}, headers=H("ca-1")).status_code == 403
     assert client.post(f"/cases/{case}/decide", json={"decision": "approve"},
@@ -53,16 +63,16 @@ def test_owner_gate_is_enforced(client):
 
 
 def test_owner_cannot_approve_other_unit(client):
-    case = client.post("/prevent/check", json={"unit_id": "A-103"}).json()
+    case = client.post("/prevent/check", json={"unit_id": "A-103"}, headers=H("ca-1")).json()
     if case["status"] == "waiting_owner":
         r = client.post(f"/cases/{case['case_id']}/decide", json={"decision": "approve"}, headers=H("owner-a112"))
         assert r.status_code == 403
 
 
 def test_resolve_notice_explained_and_ca_files(client):
-    r = client.post("/resolve/notice", json={"unit_id": "A-112"}).json()
+    r = client.post("/resolve/notice", json={"unit_id": "A-112"}, headers=H("owner-a112")).json()
     assert r["kind"] == "itc04_penalty" and r["deadline"] == "2027-01-14"
-    assert "2027-01-14" in r["explanation"]["hi"] and r["status"] == "waiting_ca"
+    assert "14-01-2027" in r["explanation"]["hi"] and r["status"] == "waiting_ca"
     assert "CGST Act s.126" in r["cites"]
     case = r["case_id"]
     assert client.post(f"/cases/{case}/decide", json={"decision": "approve"},
@@ -73,17 +83,17 @@ def test_resolve_notice_explained_and_ca_files(client):
                         headers=H("ca-1")).json()["edited"]
     filed = client.post(f"/cases/{case}/decide", json={"decision": "approve"}, headers=H("ca-1")).json()
     assert filed["status"] == "done" and filed["effect"]["filed"]
-    detail = client.get(f"/cases/{case}").json()
+    detail = client.get(f"/cases/{case}", headers=H("ca-1")).json()
     assert detail["payload"]["draft_reply"] == "Edited by CA"
     assert [e["action"] for e in detail["ledger"]] == ["ai:T5", "ai:T6", "edit:T6", "approve:T6"]
 
 
 def test_ledger_chain_verifies_and_detects_tampering(client):
-    assert client.get("/ledger/verify").json()["ok"]
+    assert client.get("/ledger/verify", headers=H("ca-1")).json()["ok"]
     from app.db import connect
     with connect() as conn, conn.cursor() as cur:
         cur.execute("UPDATE ledger SET detail = '{\"summary\": \"tampered\"}' WHERE entry_id = 2")
-    v = client.get("/ledger/verify").json()
+    v = client.get("/ledger/verify", headers=H("ca-1")).json()
     assert not v["ok"] and v["broken_at"] == 2
 
 
@@ -93,6 +103,36 @@ def test_kpis_count_fixed_cases(client):
 
 
 def test_demo_reset(client):
-    assert client.post("/demo/reset").json()["seeded"]
-    assert client.get("/ledger/verify").json() == {"ok": True, "entries": 1, "broken_at": None}
-    assert client.get("/cases").json() == []
+    assert client.post("/demo/reset", headers=H("ca-1")).json()["seeded"]
+    assert client.get("/ledger/verify", headers=H("ca-1")).json() == {"ok": True, "entries": 1, "broken_at": None}
+    assert client.get("/cases", headers=H("ca-1")).json() == []
+
+
+def test_login_rejects_bad_password(client):
+    r = client.post("/auth/login", json={"user_id": "owner-a112", "password": "wrong"})
+    assert r.status_code == 401
+
+
+def test_bad_token_is_rejected(client):
+    r = client.get("/auth/me", headers={"Authorization": "Bearer not-a-token"})
+    assert r.status_code == 401
+
+
+def test_owner_cannot_send_other_units_bill(client):
+    r = client.post("/prevent/check", json={"unit_id": "A-101"}, headers=H("owner-a112"))
+    assert r.status_code == 403
+
+
+def test_owner_sees_only_own_cases(client):
+    client.post("/prevent/check", json={"unit_id": "A-103"}, headers=H("ca-1"))
+    mine = client.get("/cases", headers=H("owner-a112")).json()
+    assert all(c["unit_id"] == "A-112" for c in mine)
+
+
+def test_voice_agent_answers_from_case_facts(client):
+    client.post("/prevent/check", json={"unit_id": "A-112"}, headers=H("owner-a112"))
+    r = client.post("/assistant/ask", json={"question": "mera kya baaki hai?", "lang": "hi"},
+                    headers=H("owner-a112")).json()
+    assert r["source"] == "fallback" and "₹" in r["answer"]
+    assert client.post("/assistant/ask", json={"question": "hi", "lang": "en"},
+                       headers=H("ca-1")).status_code == 403
