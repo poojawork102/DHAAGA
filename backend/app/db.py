@@ -82,14 +82,14 @@ def connect():
 
 
 def _load(cur, data: dict) -> None:
-    for u in data["units"]:
-        cur.execute(
-            """INSERT INTO units (unit_id, gstin, archetype, looms, karigars, free_looms, reg_age_months,
-               shared_links, linked_gstins, power_kwh_month, round_invoice_share, supplier_risk,
-               new_buyer_share, itc04_missed) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
-            (u["unit_id"], u["gstin"], u["archetype"], u["looms"], u["karigars"], u["free_looms"],
-             u["reg_age_months"], u["shared_links"], json.dumps(u["linked_gstins"]), u["power_kwh_month"],
-             u["round_invoice_share"], u["supplier_risk"], u["new_buyer_share"], u["itc04_missed"]))
+    cur.executemany(
+        """INSERT INTO units (unit_id, gstin, archetype, looms, karigars, free_looms, reg_age_months,
+           shared_links, linked_gstins, power_kwh_month, round_invoice_share, supplier_risk,
+           new_buyer_share, itc04_missed) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+        [(u["unit_id"], u["gstin"], u["archetype"], u["looms"], u["karigars"], u["free_looms"],
+          u["reg_age_months"], u["shared_links"], json.dumps(u["linked_gstins"]), u["power_kwh_month"],
+          u["round_invoice_share"], u["supplier_risk"], u["new_buyer_share"], u["itc04_missed"])
+         for u in data["units"]])
     cur.executemany(
         """INSERT INTO monthly_returns (unit_id, period, turnover, gstr1_tax, gstr3b_tax, itc_claimed,
            itc_2b, late_days) VALUES (%(unit_id)s,%(period)s,%(turnover)s,%(gstr1_tax)s,%(gstr3b_tax)s,

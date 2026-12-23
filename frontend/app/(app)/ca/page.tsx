@@ -97,7 +97,9 @@ function NoticeEditor({ c, onChanged }: { c: Case<ResolvePayload>; onChanged: ()
     setFiling(true); setMsg(null);
     try {
       if (dirty) await api(`/cases/${c.case_id}/draft`, { method: "PATCH", body: { draft_reply: draft } });
-      await api(`/cases/${c.case_id}/decide`, { method: "POST", body: { decision: "approve", note: "Signed and filed by CA" } });
+      const got = p.evidence.filter((_, i) => ticked[i]);
+      await api(`/cases/${c.case_id}/decide`, { method: "POST", body: { decision: "approve",
+        note: `Signed and filed by CA. Evidence attached: ${got.length} of ${p.evidence.length}${got.length ? ` (${got.join("; ")})` : ""}.` } });
       announceChange(); setMsg({ kind: "ok", text: "Reply signed and filed. The owner can see it on WhatsApp." }); setConfirm(false); onChanged();
     } catch (e) { setMsg({ kind: "error", text: (e as Error).message }); }
     finally { setFiling(false); }
@@ -143,17 +145,24 @@ function NoticeEditor({ c, onChanged }: { c: Case<ResolvePayload>; onChanged: ()
 
       <section className="rounded-xl border border-line bg-white p-4">
         <h3 className="mb-2 text-lg font-bold text-indigo">Evidence pack</h3>
-        <ul className="space-y-1">
-          {p.evidence.map((e, i) => (
-            <li key={e}>
-              <button type="button" disabled={!open} onClick={() => setTicked(t => ({ ...t, [i]: !t[i] }))} aria-pressed={!!ticked[i] || !open}
-                className="flex w-full items-start gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-wash disabled:hover:bg-transparent">
-                {ticked[i] || !open ? <CheckSquare size={18} className="mt-0.5 flex-none text-check" aria-hidden="true" /> : <Square size={18} className="mt-0.5 flex-none text-ink-2" aria-hidden="true" />}
-                <span className="text-[15px]">{e}</span>
-              </button>
-            </li>
-          ))}
-        </ul>
+        {open ? (
+          <ul className="space-y-1">
+            {p.evidence.map((e, i) => (
+              <li key={e}>
+                <button type="button" onClick={() => setTicked(t => ({ ...t, [i]: !t[i] }))} aria-pressed={!!ticked[i]}
+                  className="flex w-full items-start gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-wash">
+                  {ticked[i] ? <CheckSquare size={18} className="mt-0.5 flex-none text-check" aria-hidden="true" /> : <Square size={18} className="mt-0.5 flex-none text-ink-2" aria-hidden="true" />}
+                  <span className="text-[15px]">{e}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <>
+            <ul className="ml-5 list-disc space-y-1 text-[15px]">{p.evidence.map(e => <li key={e}>{e}</li>)}</ul>
+            {typeof p.result?.ca_note === "string" && <p className="mt-2 text-sm text-ink-2">{p.result.ca_note as string}</p>}
+          </>
+        )}
       </section>
 
       {open ? (

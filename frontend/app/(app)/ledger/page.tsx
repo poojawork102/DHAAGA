@@ -12,7 +12,7 @@ const ACTION: Record<string, string> = {
   "ai:T1": "Read the bill", "ai:T2": "Checked GSTR-1, 3B and 2B", "ai:T3": "Checked the supplier", "ai:T4": "Drafted the fix",
   "ai:T5": "Explained the notice", "ai:T6": "Drafted the reply", "approve:T4": "Approved the fix", "reject:T4": "Said not now to the fix",
   "approve:T6": "Signed and filed the reply", "reject:T6": "Rejected the reply", "edit:T6": "Edited the reply", seed: "Loaded the synthetic data",
-  sign_in: "Signed in", "ai:assist": "Answered a voice question",
+  sign_in: "Signed in", "ai:assist": "Answered the owner's question",
 };
 const label = (a: string) => ACTION[a] || a;
 

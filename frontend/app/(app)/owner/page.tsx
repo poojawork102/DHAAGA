@@ -107,6 +107,7 @@ export default function OwnerPage() {
   const [items, setItems] = useState<Chat[]>([]);
   const [loading, setLoading] = useState(true);
   const [working, setWorking] = useState("");
+  const [pendingImg, setPendingImg] = useState("");
   const [err, setErr] = useState("");
   const [menu, setMenu] = useState(false);
   const [q, setQ] = useState("");
@@ -132,20 +133,27 @@ export default function OwnerPage() {
 
   useEffect(() => { setMicOk(canListen()); }, []);
   useEffect(() => { if (user) load(); }, [user, load]);
-  useEffect(() => {   // scroll the chat itself, never the page
+  useEffect(() => {   // keep the chat at the newest message, also when a photo finishes loading
     const el = scrollRef.current;
-    if (el) el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
-  }, [items.length, working]);
+    if (!el) return;
+    const toEnd = () => el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+    toEnd();
+    const inner = el.firstElementChild;
+    const ro = new ResizeObserver(toEnd);
+    Array.from(el.children).forEach(c => ro.observe(c));
+    if (inner) ro.observe(inner);
+    return () => ro.disconnect();
+  }, [items.length, working, pendingImg]);
   useEffect(() => () => stopSpeaking(), []);
 
   async function sendBill(dataUrl: string) {
-    setMenu(false); setErr(""); setWorking("Reading your bill and checking your returns");
+    setMenu(false); setErr(""); setPendingImg(dataUrl); setWorking("Reading your bill and checking your returns");
     try {
       const r = await api<Case<PreventPayload> & { case_id: number }>("/prevent/check", { method: "POST", body: { unit_id: user!.unit_id, image_b64: dataUrl } });
       images.current[r.case_id] = dataUrl; fresh.current.add(r.case_id);
       announceChange(); await load();
     } catch (e) { setErr((e as Error).message); }
-    finally { setWorking(""); }
+    finally { setWorking(""); setPendingImg(""); }
   }
   async function sampleBill() { try { await sendBill(await urlToDataUrl(`${API}/samples/bill`)); } catch (e) { setErr((e as Error).message); } }
   async function pickFile(f: File | undefined) { if (!f) return; try { await sendBill(await fileToDataUrl(f)); } catch (e) { setErr((e as Error).message); } }
@@ -164,7 +172,7 @@ export default function OwnerPage() {
     try {
       const r = await api<{ answer: string; lang: Lang; source: string }>("/assistant/ask", { method: "POST", body: { question, lang } });
       setItems(p => [...p, { kind: "a", text: r.answer, lang: r.lang, source: r.source }]);
-      if (voice) speak(r.answer, r.lang);
+      if (voice) speak(r.answer, r.lang);   // silently skipped if this browser has no voice for the language
     } catch (e) { setErr((e as Error).message); }
     finally { setWorking(""); }
   }
@@ -201,6 +209,7 @@ export default function OwnerPage() {
               </div>
             );
           })}
+          {pendingImg && <Bubble me><img src={pendingImg} alt="Bill photo being sent" className="max-h-52 rounded-lg" /></Bubble>}
           {working && <Bubble><Shuttle label={working} /></Bubble>}
         </div>
 

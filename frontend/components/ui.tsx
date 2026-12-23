@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Volume2, Square, Loader2 } from "lucide-react";
-import { speak, stopSpeaking, canSpeak } from "@/lib/voice";
+import { speak, stopSpeaking, canSpeak, hasVoice, voicesReady, NO_VOICE } from "@/lib/voice";
 import type { Lang, Unit } from "@/lib/types";
 
 export const TRACK_LABEL: Record<Unit["track"], string> = {
@@ -81,15 +81,25 @@ export function Shuttle({ label }: { label: string }) {
 export function ListenButton({ text, lang, label = "Listen", className = "" }: { text: string; lang: Lang; label?: string; className?: string }) {
   const [on, setOn] = useState(false);
   const [can, setCan] = useState(true);
+  const [missing, setMissing] = useState("");
   useEffect(() => { setCan(canSpeak()); return () => stopSpeaking(); }, []);
+  useEffect(() => { setMissing(""); }, [lang]);
   if (!can) return null;
+  async function toggle() {
+    if (on) { stopSpeaking(); setOn(false); return; }
+    await voicesReady();
+    if (!hasVoice(lang)) { setMissing(NO_VOICE[lang]); return; }
+    setOn(true); speak(text, lang, () => setOn(false));
+  }
   return (
-    <button type="button" onClick={() => { if (on) { stopSpeaking(); setOn(false); } else { setOn(true); speak(text, lang, () => setOn(false)); } }}
-      className={`inline-flex items-center gap-2 rounded-lg border border-line bg-white px-3 py-1.5 text-sm font-medium text-indigo hover:border-indigo ${className}`}
-      aria-pressed={on}>
-      {on ? <><Square size={14} aria-hidden="true" /><span className="wave text-saffron" aria-hidden="true"><span/><span/><span/><span/></span>Stop</>
-        : <><Volume2 size={16} aria-hidden="true" />{label}</>}
-    </button>
+    <span className={`inline-flex flex-col ${className}`}>
+      <button type="button" onClick={toggle} aria-pressed={on}
+        className="inline-flex items-center gap-2 self-start rounded-lg border border-line bg-white px-3 py-1.5 text-sm font-medium text-indigo hover:border-indigo">
+        {on ? <><Square size={14} aria-hidden="true" /><span className="wave text-saffron" aria-hidden="true"><span/><span/><span/><span/></span>Stop</>
+          : <><Volume2 size={16} aria-hidden="true" />{label}</>}
+      </button>
+      {missing && <span className="mt-1 max-w-xs text-xs text-saffron-deep" role="status">{missing}</span>}
+    </span>
   );
 }
 

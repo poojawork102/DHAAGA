@@ -20,8 +20,28 @@ function pickVoice(lang: Lang): SpeechSynthesisVoice | null {
 
 export function canSpeak() { return typeof window !== "undefined" && "speechSynthesis" in window; }
 
+/* Voices load late in some browsers; wait for them once. */
+export function voicesReady(): Promise<void> {
+  if (!canSpeak()) return Promise.resolve();
+  if (speechSynthesis.getVoices().length) return Promise.resolve();
+  return new Promise(res => {
+    const done = () => res();
+    speechSynthesis.addEventListener("voiceschanged", done, { once: true });
+    setTimeout(done, 1500);
+  });
+}
+
+/* Is there a voice that can read this language? English always can; Hindi and Marathi need an Indian voice. */
+export function hasVoice(lang: Lang) { return lang === "en" ? canSpeak() : !!pickVoice(lang); }
+
+export const NO_VOICE: Record<Lang, string> = {
+  en: "This browser can't read aloud.",
+  hi: "This browser has no Hindi voice. Use Chrome or Edge, or add Hindi under Windows Settings, Time & language, Speech.",
+  mr: "This browser has no Marathi or Hindi voice. Use Chrome or Edge, or add Hindi under Windows Settings, Time & language, Speech.",
+};
+
 export function speak(text: string, lang: Lang, onEnd?: () => void) {
-  if (!canSpeak()) return false;
+  if (!canSpeak() || !hasVoice(lang)) return false;
   speechSynthesis.cancel();
   const u = new SpeechSynthesisUtterance(text.replace(/₹/g, "रुपये ").replace(/\n+/g, ". "));
   u.lang = BCP47[lang];

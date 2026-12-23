@@ -22,7 +22,7 @@ class GateError(Exception):
         self.status, self.msg = status, msg
 
 
-def _apply_prevent_fix(cur, case):
+def _apply_prevent_fix(cur, case, note=None):
     fix = case["payload"]["fix"]
     cur.execute("UPDATE monthly_returns SET gstr3b_tax=%s, itc_claimed=%s WHERE unit_id=%s AND period=%s",
                 (fix["gstr3b_tax"]["after"], fix["itc_claimed"]["after"], case["unit_id"], fix["period"]))
@@ -30,8 +30,9 @@ def _apply_prevent_fix(cur, case):
             "itc_claimed": fix["itc_claimed"]["after"]}
 
 
-def _file_reply(cur, case):
-    return {"filed": True, "note": "Reply marked as filed by the CA (prototype: no real portal)."}
+def _file_reply(cur, case, note=None):
+    return {"filed": True, "note": "Reply marked as filed by the CA (prototype: no real portal).",
+            "ca_note": note}
 
 
 # (loop, task) -> who may decide, how many distinct keys, what happens on approval
@@ -89,7 +90,7 @@ def decide(cur, case_id: int, user_id: str, decision: str, note: str | None = No
                     (case_id,))
         keys = cur.fetchone()[0]
         if keys >= gate["keys"]:
-            effect = gate["effect"](cur, case)
+            effect = gate["effect"](cur, case, note)
             status = "done"
         else:
             status = f"waiting_{gate['role']}_{keys + 1}"

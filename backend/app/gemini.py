@@ -19,7 +19,7 @@ import time
 
 MODEL = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")
 RPM = int(os.environ.get("GEMINI_RPM", "12"))
-TIMEOUT_MS = 15000   # Gemini requires at least 10 s; PRD target is under 6 s per call
+TIMEOUT_MS = 10000   # Gemini allows no less than 10 s per call
 
 _calls: list[float] = []
 _cache: dict[str, dict] = {}
@@ -35,7 +35,7 @@ def configured() -> bool:
 # (404), out of free quota (429) or overloaded (503) is skipped. GEMINI_MODEL, if set, is tried first.
 CANDIDATES = [m for m in [os.environ.get("GEMINI_MODEL"), "gemini-2.5-flash", "gemini-3.5-flash-lite",
                           "gemini-3.1-flash-lite", "gemini-2.5-flash-lite", "gemini-3.5-flash"] if m]
-TOTAL_BUDGET_S = 14   # stop trying models after this and use the fallback, so a demo step never stalls
+TOTAL_BUDGET_S = 9    # stop trying models after this and use the fallback, so a demo step never stalls
 
 
 def _allowed() -> bool:
@@ -86,7 +86,7 @@ def ask_json(prompt: str, image: bytes | None = None, mime: str = "image/png") -
         if resp is None:
             last_error = "; ".join(errors)[:300] or "rate limit reached"
             return None
-        out = json.loads(resp.text)
+        out = _parse(resp.text)
         if not isinstance(out, dict):
             last_error = "reply was not a JSON object"
             return None
@@ -96,6 +96,19 @@ def ask_json(prompt: str, image: bytes | None = None, mime: str = "image/png") -
     except Exception as e:
         last_error = f"{type(e).__name__}: {str(e)[:200]}"
         return None
+
+
+def _parse(text: str):
+    """Models sometimes wrap JSON in code fences or leave a trailing comma; accept both."""
+    t = (text or "").strip()
+    if t.startswith("```"):
+        t = t.strip("`").split("\n", 1)[-1] if "\n" in t else t.strip("`")
+        t = t.rsplit("```", 1)[0]
+    try:
+        return json.loads(t)
+    except json.JSONDecodeError:
+        import re
+        return json.loads(re.sub(r",\s*([}\]])", r"\1", t))
 
 
 def available_models() -> list[str]:
