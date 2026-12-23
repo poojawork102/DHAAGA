@@ -75,7 +75,10 @@ def connect():
         except Exception:
             _ready = False
             raise
-    return _get_pool().connection()
+    try:
+        return _get_pool().connection()
+    except ImportError:   # psycopg-pool not installed yet (run start-dhaaga.bat again): slower, still correct
+        return _raw_connect()
 
 
 def _load(cur, data: dict) -> None:
