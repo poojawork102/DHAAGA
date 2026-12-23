@@ -17,8 +17,7 @@ import json
 import os
 import time
 
-MODEL = os.environ.get("GEMINI_MODEL", "gemini-flash-latest")
-SKIP = ("lite", "image", "tts", "live", "audio", "embed", "thinking", "exp")
+MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash")
 RPM = int(os.environ.get("GEMINI_RPM", "12"))
 TIMEOUT_MS = 8000
 
@@ -32,17 +31,11 @@ def configured() -> bool:
     return bool(os.environ.get("GEMINI_API_KEY"))
 
 
-def _pick_model(client) -> str | None:
-    """If the configured name is unknown to this key, choose the newest plain Flash model it offers."""
-    names = []
-    for m in client.models.list():
-        name = m.name.split("/")[-1]
-        actions = getattr(m, "supported_actions", None) or []
-        if "flash" in name and "generateContent" in actions and not any(k in name for k in SKIP):
-            names.append(name)
-    stable = [n for n in names if "preview" not in n]
-    pool = sorted(stable or names, reverse=True)
-    return pool[0] if pool else None
+# Tried in order. The first that answers is kept for this instance. A model that is unknown to the key
+# (404) or out of free quota (429) is skipped. GEMINI_MODEL, if set, is tried first.
+CANDIDATES = [m for m in [os.environ.get("GEMINI_MODEL"), "gemini-3.5-flash", "gemini-2.5-flash",
+                          "gemini-3.6-flash", "gemini-3.7-flash", "gemini-3.8-flash", "gemini-3.5-flash-lite",
+                          "gemini-3.1-flash-lite", "gemini-2.5-flash-lite"] if m]
 
 
 def _allowed() -> bool:
@@ -72,18 +65,24 @@ def ask_json(prompt: str, image: bytes | None = None, mime: str = "image/png") -
         if image:
             parts.insert(0, types.Part.from_bytes(data=image, mime_type=mime))
         cfg = types.GenerateContentConfig(response_mime_type="application/json", temperature=0.2)
-        _calls.append(time.time())
-        try:
-            resp = _client.models.generate_content(model=MODEL, contents=parts, config=cfg)
-        except Exception as e:
-            if "NOT_FOUND" not in str(e) and "404" not in str(e):
-                raise
-            picked = _pick_model(_client)
-            if not picked:
-                raise
-            MODEL = picked
+        order = [MODEL] + [m for m in CANDIDATES if m != MODEL]
+        resp, errors = None, []
+        for name in order:
+            if not _allowed():
+                break
             _calls.append(time.time())
-            resp = _client.models.generate_content(model=MODEL, contents=parts, config=cfg)
+            try:
+                resp = _client.models.generate_content(model=name, contents=parts, config=cfg)
+                MODEL = name
+                break
+            except Exception as e:
+                msg = str(e)
+                errors.append(f"{name}: {msg[:60]}")
+                if not any(code in msg for code in ("404", "NOT_FOUND", "429", "RESOURCE_EXHAUSTED")):
+                    raise
+        if resp is None:
+            last_error = "; ".join(errors)[:300] or "rate limit reached"
+            return None
         out = json.loads(resp.text)
         if not isinstance(out, dict):
             last_error = "reply was not a JSON object"
