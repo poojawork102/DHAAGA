@@ -32,7 +32,7 @@ def configured() -> bool:
 
 
 # Tried in order. The first that answers is kept for this instance. A model that is unknown to the key
-# (404) or out of free quota (429) is skipped. GEMINI_MODEL, if set, is tried first.
+# (404), out of free quota (429) or overloaded (503) is skipped. GEMINI_MODEL, if set, is tried first.
 CANDIDATES = [m for m in [os.environ.get("GEMINI_MODEL"), "gemini-3.5-flash", "gemini-2.5-flash",
                           "gemini-3.6-flash", "gemini-3.7-flash", "gemini-3.8-flash", "gemini-3.5-flash-lite",
                           "gemini-3.1-flash-lite", "gemini-2.5-flash-lite"] if m]
@@ -78,7 +78,7 @@ def ask_json(prompt: str, image: bytes | None = None, mime: str = "image/png") -
             except Exception as e:
                 msg = str(e)
                 errors.append(f"{name}: {msg[:60]}")
-                if not any(code in msg for code in ("404", "NOT_FOUND", "429", "RESOURCE_EXHAUSTED")):
+                if not any(code in msg for code in ("404", "NOT_FOUND", "429", "RESOURCE_EXHAUSTED", "503", "UNAVAILABLE", "500", "INTERNAL")):
                     raise
         if resp is None:
             last_error = "; ".join(errors)[:300] or "rate limit reached"
