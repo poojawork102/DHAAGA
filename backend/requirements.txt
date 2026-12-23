@@ -1,0 +1,7 @@
+# Runtime (deployed to Vercel as a Python function)
+fastapi==0.115.*
+xgboost-cpu==3.5.*
+numpy
+psycopg[binary]==3.2.*
+langgraph
+google-genai

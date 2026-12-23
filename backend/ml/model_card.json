@@ -1,0 +1,24 @@
+{
+  "version": "v1",
+  "features": [
+    "gstr1_3b_gap",
+    "itc_excess_2b",
+    "late_filings",
+    "itc04_missed",
+    "reg_age_months",
+    "shared_links",
+    "power_per_loom",
+    "round_invoice_share",
+    "supplier_risk"
+  ],
+  "thresholds": {
+    "friction_below": 0.35,
+    "fraud_above": 0.7
+  },
+  "test_cases": 1000,
+  "auc": 0.965,
+  "precision_at_fraud_band": 0.976,
+  "recall_at_fraud_band": 0.927,
+  "wrongful_flags_per_100_friction_units": 0.0,
+  "note": "Trained on synthetic data only. Needs a department pilot on real data before use."
+}
