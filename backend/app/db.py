@@ -9,10 +9,11 @@ EXPLAIN (for Q&A):
   - seed(truncate=True) is the full reset, used only by db/seed.py from the command line.
 """
 
-import hashlib
 import json
 import os
 from pathlib import Path
+
+from app import ledger
 
 ROOT = Path(__file__).resolve().parents[1]
 URL_KEYS = ("DATABASE_URL", "DHAAGA_DATABASE_URL", "POSTGRES_URL", "DHAAGA_POSTGRES_URL")
@@ -62,11 +63,7 @@ def _load(cur, data: dict) -> None:
     card = (ROOT / "ml" / "model_card.json").read_text()
     cur.execute("INSERT INTO model_versions (version, model_json, card, active) VALUES (%s,%s,%s,TRUE)",
                 (json.loads(card)["version"], model_json, card))
-    genesis = hashlib.sha256(b"DHAAGA genesis").hexdigest()
-    detail = json.dumps({"units": len(data["units"]), "note": "synthetic seed"})
-    h = hashlib.sha256((genesis + "system:seed" + detail).encode()).hexdigest()
-    cur.execute("INSERT INTO ledger (actor, action, detail, prev_hash, hash) VALUES (%s,%s,%s,%s,%s)",
-                ("system", "seed", detail, genesis, h))
+    ledger.append(cur, "system", "seed", {"units": len(data["units"]), "note": "synthetic seed"})
 
 
 def seed(truncate: bool = False) -> dict:

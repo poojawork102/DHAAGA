@@ -8,9 +8,10 @@ EXPLAIN THIS FILE (for Q&A):
     GET /model/card/real        the same method benchmarked on real Indian audit data (UCI)
     GET /units                  the synthetic cluster, with each unit's score and track
     GET /units/{unit_id}/score  one unit: score, track (friction / review / fraud_review), top-3 reasons
-  The loops (prevent, resolve, triage, protect) are added on Days 3-4.
+  Day 3 endpoints (Prevent, Resolve, gates, ledger, KPIs) live in routes.py.
+  Day 4 adds Triage (two keys) and Protect jobs.
 
-  Nothing here suspends or files anything: scoring is read-only.
+  Nothing in this API suspends, files or moves anyone without the human gate in gates.py.
 """
 
 import json
@@ -24,17 +25,20 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.db import connect, counts, db_url, seed
 from app.model import _load as load_model
 from app.model import score_unit
+from app.routes import router
 
 ROOT = Path(__file__).resolve().parents[1]
 
-app = FastAPI(title="DHAAGA API", version="0.2.0",
+app = FastAPI(title="DHAAGA API", version="0.3.0",
               description="Synthetic data only. GSTINs starting 27DEMO are fake.")
+
+app.include_router(router)  # Day 3 loop endpoints: see routes.py
 
 # The Next.js frontend (another Vercel project) calls this API from the browser.
 app.add_middleware(
     CORSMiddleware,
     allow_origins=os.environ.get("ALLOWED_ORIGINS", "*").split(","),
-    allow_methods=["GET", "POST"],
+    allow_methods=["GET", "POST", "PATCH"],
     allow_headers=["*"],
 )
 
