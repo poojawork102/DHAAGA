@@ -22,7 +22,7 @@ call backend\.venv\Scripts\activate.bat
 pip install -q -r backend\requirements-dev.txt || (echo pip install failed. & pause & exit /b 1)
 
 echo [2/4] Website packages...
-if not exist frontend\.env.local ( copy frontend\.env.example frontend\.env.local >nul )
+findstr /c:"NEXT_PUBLIC_API_URL=/api" frontend\.env.local >nul 2>nul || ( copy /y frontend\.env.example frontend\.env.local >nul )
 if not exist frontend\node_modules ( pushd frontend & call npm install & popd )
 
 echo [3/4] Starting the API on http://127.0.0.1:8000 ...

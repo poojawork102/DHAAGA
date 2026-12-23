@@ -5,7 +5,7 @@
  */
 import type { User } from "./types";
 
-export const API = (process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000").replace(/\/$/, "");
+export const API = (process.env.NEXT_PUBLIC_API_URL || "/api").replace(/\/$/, "");
 const KEY = "dhaaga.session";
 
 export interface Session { token: string; user: User; expires_at: number }
