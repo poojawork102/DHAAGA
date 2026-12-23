@@ -12,6 +12,7 @@ node_modules/
 .next/
 .vercel/
 next-env.d.ts
+frontend/AGENTS.md
 *.tsbuildinfo
 # local-only files on the laptop
 /DHAAGA_PRD.pdf
