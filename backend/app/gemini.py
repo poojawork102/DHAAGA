@@ -19,7 +19,7 @@ import time
 
 MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash")
 RPM = int(os.environ.get("GEMINI_RPM", "12"))
-TIMEOUT_MS = 8000
+TIMEOUT_MS = 15000   # Gemini requires at least 10 s; PRD target is under 6 s per call
 
 _calls: list[float] = []
 _cache: dict[str, dict] = {}
