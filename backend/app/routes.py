@@ -208,6 +208,16 @@ def demo_reset():
     return seed(truncate=True)
 
 
+@router.get("/ai/models")
+def ai_models():
+    """Which Gemini models the configured key can use (names only, never the key)."""
+    from app import gemini
+    try:
+        return {"current": gemini.MODEL, "available": gemini.available_models()}
+    except Exception as e:
+        return {"current": gemini.MODEL, "error": type(e).__name__}
+
+
 @router.get("/samples/bill")
 def sample_bill():
     return FileResponse(SAMPLES / "bill_a112.png", media_type="image/png")

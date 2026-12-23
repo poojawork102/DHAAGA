@@ -94,3 +94,13 @@ def ask_json(prompt: str, image: bytes | None = None, mime: str = "image/png") -
     except Exception as e:
         last_error = f"{type(e).__name__}: {str(e)[:200]}"
         return None
+
+
+def available_models() -> list[str]:
+    """Names of models this key can call with generateContent (for choosing GEMINI_MODEL)."""
+    if not configured():
+        return []
+    from google import genai
+    client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
+    return sorted(m.name.split("/")[-1] for m in client.models.list()
+                  if "generateContent" in (getattr(m, "supported_actions", None) or []))
