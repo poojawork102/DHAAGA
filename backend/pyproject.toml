@@ -1,0 +1,15 @@
+[project]
+name = "dhaaga-api"
+version = "0.2.0"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi",
+    "xgboost-cpu==3.5.*",
+    "numpy",
+    "psycopg[binary]==3.2.*",
+    "langgraph",
+    "google-genai",
+]
+
+[tool.vercel]
+entrypoint = "app/main.py"

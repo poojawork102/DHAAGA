@@ -1,0 +1,104 @@
+"""
+main.py — the DHAAGA API (FastAPI). Vercel finds `app` here and runs it as a Python function.
+
+EXPLAIN THIS FILE (for Q&A):
+  Day 2 endpoints:
+    GET /health                 is the API up, is the database reachable, which model is active
+    GET /model/card             the model's test metrics and thresholds (shown in the officer console)
+    GET /units                  the synthetic cluster, with each unit's score and track
+    GET /units/{unit_id}/score  one unit: score, track (friction / review / fraud_review), top-3 reasons
+  The loops (prevent, resolve, triage, protect) are added on Days 3-4.
+
+  Nothing here suspends or files anything: scoring is read-only.
+"""
+
+import json
+import os
+from functools import lru_cache
+from pathlib import Path
+
+from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+
+from app.model import _load as load_model
+from app.model import score_unit
+
+ROOT = Path(__file__).resolve().parents[1]
+
+app = FastAPI(title="DHAAGA API", version="0.2.0",
+              description="Synthetic data only. GSTINs starting 27DEMO are fake.")
+
+# The Next.js frontend (another Vercel project) calls this API from the browser.
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=os.environ.get("ALLOWED_ORIGINS", "*").split(","),
+    allow_methods=["GET", "POST"],
+    allow_headers=["*"],
+)
+
+
+@lru_cache(maxsize=1)
+def cluster() -> dict:
+    """Synthetic cluster from the repo. Day 3 moves reads to Postgres; this stays as a fallback."""
+    data = json.loads((ROOT / "data" / "cluster.json").read_text())
+    returns: dict[str, list] = {}
+    for r in data["returns"]:
+        returns.setdefault(r["unit_id"], []).append(r)
+    units = {u["unit_id"]: u for u in data["units"]}
+    return {"units": units, "returns": returns}
+
+
+def db_status() -> str:
+    url = os.environ.get("DATABASE_URL")
+    if not url:
+        return "not configured"
+    try:
+        import psycopg
+        with psycopg.connect(url, connect_timeout=5) as conn:
+            conn.execute("SELECT 1")
+        return "ok"
+    except Exception as e:  # report, don't crash /health
+        return f"error: {type(e).__name__}"
+
+
+@app.get("/")
+def root():
+    return {"name": "DHAAGA API", "docs": "/docs", "health": "/health"}
+
+
+@app.get("/health")
+def health():
+    _, card = load_model()
+    return {"status": "ok", "database": db_status(), "model_version": card["version"],
+            "gemini_configured": bool(os.environ.get("GEMINI_API_KEY"))}
+
+
+@app.get("/model/card")
+def model_card():
+    _, card = load_model()
+    return card
+
+
+def public_unit(u: dict) -> dict:
+    """Never send the hidden archetype / is_fraud label to the frontend."""
+    hidden = {"archetype", "is_fraud", "careful"}
+    return {k: v for k, v in u.items() if k not in hidden}
+
+
+@app.get("/units")
+def list_units():
+    c = cluster()
+    out = []
+    for uid, u in c["units"].items():
+        s = score_unit(u, c["returns"][uid])
+        out.append({**public_unit(u), "score": s["score"], "track": s["track"]})
+    return sorted(out, key=lambda x: -x["score"])
+
+
+@app.get("/units/{unit_id}/score")
+def unit_score(unit_id: str):
+    c = cluster()
+    u = c["units"].get(unit_id)
+    if not u:
+        raise HTTPException(404, f"Unknown unit {unit_id}")
+    return score_unit(u, c["returns"][unit_id])
