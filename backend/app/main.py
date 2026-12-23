@@ -22,6 +22,7 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 
+from app import gemini
 from app.db import connect, counts, db_url, seed
 from app.model import _load as load_model
 from app.model import score_unit
@@ -90,7 +91,8 @@ def root():
 def health():
     _, card = load_model()
     return {"status": "ok", "database": db_status(), "model_version": card["version"],
-            "gemini_configured": bool(os.environ.get("GEMINI_API_KEY"))}
+            "gemini_configured": bool(os.environ.get("GEMINI_API_KEY")),
+            "gemini_model": gemini.MODEL, "gemini_last_error": gemini.last_error}
 
 
 @app.get("/model/card")

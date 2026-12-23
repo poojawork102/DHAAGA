@@ -24,6 +24,7 @@ TIMEOUT_MS = 8000
 _calls: list[float] = []
 _cache: dict[str, dict] = {}
 _client = None
+last_error: str | None = None   # shown on /health (type + short message, never the key)
 
 
 def configured() -> bool:
@@ -39,7 +40,7 @@ def _allowed() -> bool:
 
 def ask_json(prompt: str, image: bytes | None = None, mime: str = "image/png") -> dict | None:
     """Ask Gemini for a JSON object. Returns None on any failure (caller falls back)."""
-    global _client
+    global _client, last_error
     if not configured():
         return None
     key = hashlib.sha256(prompt.encode() + (image or b"")).hexdigest()
@@ -62,8 +63,11 @@ def ask_json(prompt: str, image: bytes | None = None, mime: str = "image/png") -
             config=types.GenerateContentConfig(response_mime_type="application/json", temperature=0.2))
         out = json.loads(resp.text)
         if not isinstance(out, dict):
+            last_error = "reply was not a JSON object"
             return None
         _cache[key] = out
+        last_error = None
         return out
-    except Exception:
+    except Exception as e:
+        last_error = f"{type(e).__name__}: {str(e)[:200]}"
         return None
