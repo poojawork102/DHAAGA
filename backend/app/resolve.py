@@ -35,6 +35,7 @@ class ResolveState(TypedDict, total=False):
     draft_reply: str
     evidence: list[str]
     source: str
+    draft_source: str
     steps: list[dict]
 
 
@@ -107,15 +108,28 @@ def explain_notice(state: ResolveState) -> ResolveState:
     got = gemini.ask_json(prompt)
     ok = (got and all(got.get(k) for k in ("explain_en", "explain_hi", "explain_mr", "draft_reply"))
           and set(got.get("cites") or []) <= KNOWN_CITES)
+    fb = _fallback(base)
     if ok:
         out = {"explanation": {"en": got["explain_en"], "hi": got["explain_hi"], "mr": got["explain_mr"]},
-               "reasons": list(got.get("reasons") or [])[:3], "cites": got.get("cites") or [],
-               "draft_reply": got["draft_reply"], "evidence": got.get("evidence") or [], "source": "gemini"}
+               "reasons": list(got.get("reasons") or [])[:3] or fb["reasons"], "cites": got.get("cites") or [],
+               "source": "gemini"}
+        if kind == "other":   # unknown notice type: the AI draft is all we have; the CA must edit it
+            out.update(draft_reply=got["draft_reply"], evidence=got.get("evidence") or [], draft_source="gemini")
+        else:                 # known type: our checked template reply is stronger than a free-form draft
+            out.update(draft_reply=fb["draft_reply"], evidence=fb["evidence"], draft_source="template")
     else:
-        out = _fallback(base)
+        out = {**fb, "draft_source": "template"}
+    if deadline:   # the deadline is read by code, never trusted to the AI, and always shown
+        d = f"{deadline[8:10]}-{deadline[5:7]}-{deadline[0:4]}"
+        out["explanation"] = {**out["explanation"]}
+        for lang, line in (("en", f"Last date to reply: {d}."), ("hi", f"जवाब देने की आखिरी तारीख: {d}।"),
+                           ("mr", f"उत्तर देण्याची शेवटची तारीख: {d}.")):
+            if d not in out["explanation"][lang] and deadline not in out["explanation"][lang]:
+                out["explanation"][lang] = out["explanation"][lang].rstrip() + " " + line
     steps = state.get("steps", []) + [{"task": "T5", "agent": "ai:notice_explainer",
                                        "summary": f"Notice type {kind}, deadline {deadline}", "source": out["source"]}]
-    return {"kind": kind, "deadline": deadline, **{k: out[k] for k in ("explanation", "reasons", "cites", "source")},
+    return {"kind": kind, "deadline": deadline, "draft_source": out["draft_source"],
+            **{k: out[k] for k in ("explanation", "reasons", "cites", "source")},
             "draft_reply": out["draft_reply"], "evidence": out["evidence"], "steps": steps}
 
 

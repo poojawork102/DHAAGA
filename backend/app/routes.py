@@ -107,7 +107,7 @@ def resolve_notice(body: NoticeIn):
         unit = _unit(cur, body.unit_id)
         out = resolve.run(unit, text)
         payload = {k: out[k] for k in ("kind", "deadline", "explanation", "reasons", "cites", "draft_reply",
-                                      "evidence", "source")}
+                                      "evidence", "source", "draft_source")}
         payload["notice"] = text
         case_id = _new_case(cur, unit["unit_id"], "resolve", "T6", "waiting_ca", payload, out["steps"])
     return {"case_id": case_id, "status": "waiting_ca", "steps": out["steps"], **payload}
