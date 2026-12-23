@@ -1,0 +1,96 @@
+"""
+db.py — Postgres (Neon) connection and seeding.
+
+EXPLAIN (for Q&A):
+  - Vercel's Neon integration names the variable DHAAGA_DATABASE_URL; locally we use DATABASE_URL.
+    db_url() accepts either, so the same code runs on the laptop and on Vercel.
+  - ensure_seeded() runs once: if the units table is empty it creates the tables and loads the
+    SYNTHETIC cluster. It never deletes anything, so it is safe on every cold start.
+  - seed(truncate=True) is the full reset, used only by db/seed.py from the command line.
+"""
+
+import hashlib
+import json
+import os
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+URL_KEYS = ("DATABASE_URL", "DHAAGA_DATABASE_URL", "POSTGRES_URL", "DHAAGA_POSTGRES_URL")
+USERS = [
+    ("owner-a112", "Mohammed (owner, A-112)", "owner", "A-112"),
+    ("ca-1", "CA Priya", "ca", None),
+    ("officer-1", "GST Officer 1", "officer", None),
+    ("officer-2", "GST Officer 2", "officer", None),
+    ("dic-1", "DIC Officer", "dic", None),
+]
+
+
+def db_url() -> str | None:
+    for key in URL_KEYS:
+        if os.environ.get(key):
+            return os.environ[key]
+    return None
+
+
+def connect():
+    import psycopg
+    url = db_url()
+    if not url:
+        raise RuntimeError("no database configured")
+    return psycopg.connect(url, connect_timeout=10)
+
+
+def _load(cur, data: dict) -> None:
+    for u in data["units"]:
+        cur.execute(
+            """INSERT INTO units (unit_id, gstin, archetype, looms, karigars, free_looms, reg_age_months,
+               shared_links, linked_gstins, power_kwh_month, round_invoice_share, supplier_risk,
+               new_buyer_share, itc04_missed) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+            (u["unit_id"], u["gstin"], u["archetype"], u["looms"], u["karigars"], u["free_looms"],
+             u["reg_age_months"], u["shared_links"], json.dumps(u["linked_gstins"]), u["power_kwh_month"],
+             u["round_invoice_share"], u["supplier_risk"], u["new_buyer_share"], u["itc04_missed"]))
+    cur.executemany(
+        """INSERT INTO monthly_returns (unit_id, period, turnover, gstr1_tax, gstr3b_tax, itc_claimed,
+           itc_2b, late_days) VALUES (%(unit_id)s,%(period)s,%(turnover)s,%(gstr1_tax)s,%(gstr3b_tax)s,
+           %(itc_claimed)s,%(itc_2b)s,%(late_days)s)""", data["returns"])
+    cur.executemany(
+        """INSERT INTO karigars (worker_id, unit_id, name, skill, migrant, home_state, status)
+           VALUES (%(worker_id)s,%(unit_id)s,%(name)s,%(skill)s,%(migrant)s,%(home_state)s,%(status)s)""",
+        data["workers"])
+    cur.executemany("INSERT INTO users (user_id, name, role, unit_id) VALUES (%s,%s,%s,%s)", USERS)
+    model_json = (ROOT / "ml" / "model.json").read_text()
+    card = (ROOT / "ml" / "model_card.json").read_text()
+    cur.execute("INSERT INTO model_versions (version, model_json, card, active) VALUES (%s,%s,%s,TRUE)",
+                (json.loads(card)["version"], model_json, card))
+    genesis = hashlib.sha256(b"DHAAGA genesis").hexdigest()
+    detail = json.dumps({"units": len(data["units"]), "note": "synthetic seed"})
+    h = hashlib.sha256((genesis + "system:seed" + detail).encode()).hexdigest()
+    cur.execute("INSERT INTO ledger (actor, action, detail, prev_hash, hash) VALUES (%s,%s,%s,%s,%s)",
+                ("system", "seed", detail, genesis, h))
+
+
+def seed(truncate: bool = False) -> dict:
+    """Create tables and load the synthetic cluster. truncate=True wipes demo tables first."""
+    data = json.loads((ROOT / "data" / "cluster.json").read_text())
+    with connect() as conn, conn.cursor() as cur:
+        cur.execute((ROOT / "db" / "schema.sql").read_text())
+        if truncate:
+            cur.execute("TRUNCATE approvals, ledger, cases, karigars, monthly_returns, users, units, "
+                        "model_versions RESTART IDENTITY CASCADE")
+        else:
+            cur.execute("SELECT count(*) FROM units")
+            if cur.fetchone()[0] > 0:
+                return {"seeded": False, "reason": "already has data"}
+        _load(cur, data)
+    return {"seeded": True, "units": len(data["units"]), "returns": len(data["returns"]),
+            "karigars": len(data["workers"])}
+
+
+def counts() -> dict:
+    with connect() as conn, conn.cursor() as cur:
+        out = {}
+        for t in ("units", "monthly_returns", "karigars", "users", "cases", "approvals", "ledger",
+                  "model_versions"):
+            cur.execute(f"SELECT count(*) FROM {t}")
+            out[t] = cur.fetchone()[0]
+        return out

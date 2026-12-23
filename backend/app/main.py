@@ -21,6 +21,7 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.db import connect, counts, db_url, seed
 from app.model import _load as load_model
 from app.model import score_unit
 
@@ -49,17 +50,31 @@ def cluster() -> dict:
     return {"units": units, "returns": returns}
 
 
+_seed_checked = False
+
+
 def db_status() -> str:
-    url = os.environ.get("DATABASE_URL")
-    if not url:
+    """Connect, and on the first call per instance load the synthetic cluster if the DB is empty."""
+    global _seed_checked
+    if not db_url():
         return "not configured"
     try:
-        import psycopg
-        with psycopg.connect(url, connect_timeout=5) as conn:
+        if not _seed_checked:
+            seed(truncate=False)
+            _seed_checked = True
+        with connect() as conn:
             conn.execute("SELECT 1")
         return "ok"
     except Exception as e:  # report, don't crash /health
         return f"error: {type(e).__name__}"
+
+
+@app.get("/db/counts")
+def db_counts():
+    """Row counts per table, so the demo can show the data really lives in Postgres."""
+    if db_status() != "ok":
+        raise HTTPException(503, "database not available")
+    return counts()
 
 
 @app.get("/")
