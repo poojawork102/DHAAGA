@@ -8,7 +8,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { CheckSquare, Square } from "lucide-react";
 import { api, announceChange, ddmmyyyy, inr, when } from "@/lib/api";
-import { useRequireRole } from "@/lib/auth";
+import { useAuth, useRequireRole } from "@/lib/auth";
 import type { Case, Lang, PreventPayload, ResolvePayload } from "@/lib/types";
 import { AiTag, Btn, LangSwitch, ListenButton, Notice, Shuttle, StatusChip } from "@/components/ui";
 
@@ -75,7 +75,12 @@ export default function CaPage() {
 
 function NoticeEditor({ c, onChanged }: { c: Case<ResolvePayload>; onChanged: () => void }) {
   const p = c.payload;
+  const { user } = useAuth();
   const [lang, setLang] = useState<Lang>("en");
+  const [signName, setSignName] = useState(user?.name || "");
+  const [mno, setMno] = useState("");
+  const [arn, setArn] = useState("");
+  const [signErr, setSignErr] = useState("");
   const [draft, setDraft] = useState(p.draft_reply);
   const [ticked, setTicked] = useState<Record<number, boolean>>({});
   const [saving, setSaving] = useState(false);
@@ -86,22 +91,47 @@ function NoticeEditor({ c, onChanged }: { c: Case<ResolvePayload>; onChanged: ()
   const dirty = draft !== p.draft_reply;
   const placeholders = (draft.match(/\[[^\]]+\]/g) || []).length;
   const allTicked = p.evidence.every((_, i) => ticked[i]);
+  const needsArn = draft.includes("[CA to fill in]");
+  const today = new Date().toLocaleDateString("en-GB").replace(/\//g, "-");
+
+  /* Stale page: the case was filed elsewhere (another tab or person). Say so and show the latest. */
+  function handle(e: unknown) {
+    const m = (e as Error).message;
+    if (/already|Only an open/.test(m)) { setMsg({ kind: "error", text: "This reply was already filed, maybe from another tab. Showing the latest version." }); onChanged(); }
+    else setMsg({ kind: "error", text: m });
+  }
+
+  /* Put the CA's signature into the reply: fills the signature placeholders and adds a signed line. */
+  function signed(text: string) {
+    let t = text.replace("[CA name and membership no.]", `${signName.trim()}, ICAI M.No. ${mno.trim()}`)
+      .replace("[Authorised signatory]", `Proprietor, Unit ${c.unit_id}`);
+    if (arn.trim()) t = t.replace("[CA to fill in]", arn.trim().toUpperCase());
+    return `${t.trimEnd()}\n\nSigned by ${signName.trim()} (ICAI M.No. ${mno.trim()}) on ${today}.`;
+  }
 
   async function save() {
     setSaving(true); setMsg(null);
     try { await api(`/cases/${c.case_id}/draft`, { method: "PATCH", body: { draft_reply: draft } }); setMsg({ kind: "ok", text: "Reply saved. The edit is in the evidence log." }); onChanged(); }
-    catch (e) { setMsg({ kind: "error", text: (e as Error).message }); }
+    catch (e) { handle(e); }
     finally { setSaving(false); }
+  }
+  function startSigning() {
+    if (!signName.trim()) { setSignErr("Enter your name as it should appear on the reply."); return; }
+    if (!/^\d{6}$/.test(mno.trim())) { setSignErr("Enter your 6-digit ICAI membership number."); return; }
+    if (needsArn && arn.trim() && !/^[A-Z0-9]{10,20}$/i.test(arn.trim())) { setSignErr("The ARN looks wrong: 10 to 20 letters and digits, no spaces."); return; }
+    setSignErr(""); setConfirm(true);
   }
   async function file() {
     setFiling(true); setMsg(null);
     try {
-      if (dirty) await api(`/cases/${c.case_id}/draft`, { method: "PATCH", body: { draft_reply: draft } });
+      const final = signed(draft);
+      await api(`/cases/${c.case_id}/draft`, { method: "PATCH", body: { draft_reply: final } });
+      setDraft(final);
       const got = p.evidence.filter((_, i) => ticked[i]);
       await api(`/cases/${c.case_id}/decide`, { method: "POST", body: { decision: "approve",
         note: `Signed and filed by CA. Evidence attached: ${got.length} of ${p.evidence.length}${got.length ? ` (${got.join("; ")})` : ""}.` } });
       announceChange(); setMsg({ kind: "ok", text: "Reply signed and filed. The owner can see it on WhatsApp." }); setConfirm(false); onChanged();
-    } catch (e) { setMsg({ kind: "error", text: (e as Error).message }); }
+    } catch (e) { handle(e); }
     finally { setFiling(false); }
   }
 
@@ -139,7 +169,7 @@ function NoticeEditor({ c, onChanged }: { c: Case<ResolvePayload>; onChanged: ()
         <label htmlFor="draft" className="sr-only">Draft reply</label>
         <textarea id="draft" value={draft} onChange={e => setDraft(e.target.value)} disabled={!open} rows={14}
           className="w-full rounded-lg border border-line p-3 font-sans text-[15px] leading-relaxed outline-none focus:border-indigo disabled:bg-wash" />
-        {open && placeholders > 0 && <p className="mt-1 text-sm text-saffron-deep">{placeholders} placeholder{placeholders > 1 ? "s" : ""} in square brackets still to fill in.</p>}
+        {open && placeholders > 0 && <p className="mt-1 text-sm text-ink-2">{placeholders} placeholder{placeholders > 1 ? "s" : ""} in square brackets. Your name, membership number and the ARN are filled in when you sign below.</p>}
         {open && <Btn onClick={save} busy={saving} disabled={!dirty} className="mt-2">Save reply</Btn>}
       </section>
 
@@ -168,12 +198,26 @@ function NoticeEditor({ c, onChanged }: { c: Case<ResolvePayload>; onChanged: ()
       {open ? (
         <section className="rounded-xl border-2 border-indigo bg-white p-4">
           <h3 className="text-lg font-bold text-indigo">Sign and file</h3>
-          <p className="mb-3 text-sm text-ink-2">Only a CA can do this. It is recorded in the evidence log with your name.</p>
+          <p className="mb-3 text-sm text-ink-2">Only a CA can do this. Your signature goes into the reply, and the filing is recorded in the evidence log under your login.</p>
+          <div className="grid gap-3 sm:grid-cols-3">
+            <label className="text-sm"><span className="mb-1 block font-medium text-indigo">Your name</span>
+              <input value={signName} onChange={e => { setSignName(e.target.value); setSignErr(""); setConfirm(false); }} aria-describedby="sign-err"
+                className="h-11 w-full rounded-lg border border-line px-3 outline-none focus:border-indigo" /></label>
+            <label className="text-sm"><span className="mb-1 block font-medium text-indigo">ICAI membership no.</span>
+              <input value={mno} onChange={e => { setMno(e.target.value.replace(/\D/g, "").slice(0, 6)); setSignErr(""); setConfirm(false); }} inputMode="numeric" placeholder="6 digits" aria-describedby="sign-err"
+                className="h-11 w-full rounded-lg border border-line px-3 outline-none focus:border-indigo" /></label>
+            {needsArn && <label className="text-sm"><span className="mb-1 block font-medium text-indigo">ARN of the ITC-04 filed <span className="font-normal text-ink-2">(optional)</span></span>
+              <input value={arn} onChange={e => { setArn(e.target.value); setSignErr(""); setConfirm(false); }} placeholder="e.g. AA2701250123456" aria-describedby="sign-err"
+                className="h-11 w-full rounded-lg border border-line px-3 uppercase outline-none focus:border-indigo" /></label>}
+          </div>
+          <p id="sign-err" aria-live="polite" className="mt-1 min-h-5 text-sm text-sindoor">{signErr}</p>
           {!confirm ? (
-            <Btn kind="primary" onClick={() => setConfirm(true)}>Sign and file reply</Btn>
+            <Btn kind="primary" onClick={startSigning}>Sign and file reply</Btn>
           ) : (
             <div className="space-y-3">
-              {(placeholders > 0 || !allTicked) && <Notice>{placeholders > 0 ? `${placeholders} placeholder${placeholders > 1 ? "s are" : " is"} still in the reply. ` : ""}{!allTicked ? "Not every evidence item is ticked." : ""} You can still file.</Notice>}
+              <div className="rounded-lg bg-muslin px-3 py-2 text-sm"><span className="text-ink-2">Signature line: </span><span className="font-medium text-indigo">Signed by {signName.trim()} (ICAI M.No. {mno}) on {today}.</span></div>
+              {(signed(draft).match(/\[[^\]]+\]/g) || []).length > 0 && <Notice>{(signed(draft).match(/\[[^\]]+\]/g) || []).join(", ")} will stay in the reply as written. Fill it in above if you can.</Notice>}
+              {!allTicked && <Notice>Not every evidence item is ticked. The filing records which ones were. You can still file.</Notice>}
               <p className="font-medium">File this reply for unit {c.unit_id} under your name?</p>
               <div className="flex flex-wrap gap-2"><Btn kind="approve" busy={filing} onClick={file}>Yes, sign and file</Btn><Btn kind="ghost" onClick={() => setConfirm(false)}>Go back</Btn></div>
             </div>
