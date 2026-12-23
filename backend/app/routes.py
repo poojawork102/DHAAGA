@@ -196,14 +196,13 @@ def list_cases(unit_id: str | None = None, loop: str | None = None, status: str 
                authorization: str | None = Header(default=None)):
     with connect() as conn, conn.cursor() as cur:
         user = _who(cur, authorization)
-    if user["role"] == "owner":
-        unit_id = user["unit_id"]   # owners see only their own unit
-    q, args = "SELECT case_id, unit_id, loop, task, status, payload, created_at, updated_at FROM cases WHERE TRUE", []
-    for col, val in (("unit_id", unit_id), ("loop", loop), ("status", status)):
-        if val:
-            q += f" AND {col}=%s"
-            args.append(val)
-    with connect() as conn, conn.cursor() as cur:
+        if user["role"] == "owner":
+            unit_id = user["unit_id"]   # owners see only their own unit
+        q, args = "SELECT case_id, unit_id, loop, task, status, payload, created_at, updated_at FROM cases WHERE TRUE", []
+        for col, val in (("unit_id", unit_id), ("loop", loop), ("status", status)):
+            if val:
+                q += f" AND {col}=%s"
+                args.append(val)
         cur.execute(q + " ORDER BY case_id DESC LIMIT 200", args)
         cols = ("case_id", "unit_id", "loop", "task", "status", "payload", "created_at", "updated_at")
         return [dict(zip(cols, r)) for r in cur.fetchall()]

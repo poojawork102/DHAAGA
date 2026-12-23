@@ -45,11 +45,29 @@ def _raw_connect():
     return psycopg.connect(url, connect_timeout=10)
 
 
+_pool = None
+
+
+def _get_pool():
+    """One small pool per server process. Opening a fresh TLS connection to Neon costs about 2 s from
+    India (and ~100 ms next to it on Vercel); reusing pooled connections makes each query a single round trip.
+    Connections are checked before use, because Neon closes idle ones when its compute sleeps."""
+    global _pool
+    if _pool is None:
+        from psycopg_pool import ConnectionPool
+        _pool = ConnectionPool(db_url(), min_size=1, max_size=4, max_idle=120, open=True,
+                               check=ConnectionPool.check_connection, kwargs={"connect_timeout": 10})
+    return _pool
+
+
 def connect():
-    """Open a connection. The first call in each server process brings the schema up to date
-    (new columns such as users.password_hash) and loads the synthetic data if the database is empty,
-    so an older database never breaks a newer API."""
+    """A pooled connection, used as `with connect() as conn:` (commits on success, rolls back on error).
+    The first call in each server process brings the schema up to date (new columns such as
+    users.password_hash) and loads the synthetic data if the database is empty, so an older database
+    never breaks a newer API."""
     global _ready
+    if not db_url():
+        raise RuntimeError("no database configured")
     if not _ready:
         _ready = True
         try:
@@ -57,7 +75,7 @@ def connect():
         except Exception:
             _ready = False
             raise
-    return _raw_connect()
+    return _get_pool().connection()
 
 
 def _load(cur, data: dict) -> None:

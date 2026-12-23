@@ -3,6 +3,7 @@ fastapi
 xgboost-cpu==3.5.*
 numpy
 psycopg[binary]==3.2.*
+psycopg-pool==3.2.*
 langgraph
 google-genai
 PyJWT==2.*
