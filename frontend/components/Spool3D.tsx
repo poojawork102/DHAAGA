@@ -22,7 +22,8 @@ export default function Spool3D({ className = "" }: { className?: string }) {
 
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 50);
-    camera.position.set(0, 0.6, 7.2);
+    camera.position.set(0.6, 0.4, 9.4);
+    camera.lookAt(0.6, -0.3, 0);
     scene.add(new THREE.AmbientLight(0xffffff, 1.1));
     const key = new THREE.DirectionalLight(0xffffff, 1.6); key.position.set(3, 4, 5); scene.add(key);
     const rim = new THREE.DirectionalLight(0xf7cdb4, 0.9); rim.position.set(-4, -1, -3); scene.add(rim);

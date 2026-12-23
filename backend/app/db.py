@@ -34,12 +34,30 @@ def db_url() -> str | None:
     return None
 
 
-def connect():
+_ready = False
+
+
+def _raw_connect():
     import psycopg
     url = db_url()
     if not url:
         raise RuntimeError("no database configured")
     return psycopg.connect(url, connect_timeout=10)
+
+
+def connect():
+    """Open a connection. The first call in each server process brings the schema up to date
+    (new columns such as users.password_hash) and loads the synthetic data if the database is empty,
+    so an older database never breaks a newer API."""
+    global _ready
+    if not _ready:
+        _ready = True
+        try:
+            seed(truncate=False)
+        except Exception:
+            _ready = False
+            raise
+    return _raw_connect()
 
 
 def _load(cur, data: dict) -> None:
@@ -71,7 +89,7 @@ def _load(cur, data: dict) -> None:
 def seed(truncate: bool = False) -> dict:
     """Create tables and load the synthetic cluster. truncate=True wipes demo tables first."""
     data = json.loads((ROOT / "data" / "cluster.json").read_text())
-    with connect() as conn, conn.cursor() as cur:
+    with _raw_connect() as conn, conn.cursor() as cur:
         cur.execute((ROOT / "db" / "schema.sql").read_text())
         if truncate:
             cur.execute("TRUNCATE approvals, ledger, cases, karigars, monthly_returns, users, units, "
