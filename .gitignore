@@ -1,4 +1,4 @@
-# secrets
+# secrets: never commit these
 .env
 .env.*
 !.env.example
@@ -7,10 +7,16 @@ __pycache__/
 *.pyc
 .venv/
 .pytest_cache/
-# node
+# node / next
 node_modules/
 .next/
 .vercel/
+next-env.d.ts
+*.tsbuildinfo
+# local-only files on the laptop
+/DHAAGA_PRD.pdf
+/_stale_pull_copies/
+backend/data/real/audit_data/
 # os
 .DS_Store
 Thumbs.db
