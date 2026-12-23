@@ -18,6 +18,7 @@ import os
 import time
 
 MODEL = os.environ.get("GEMINI_MODEL", "gemini-flash-latest")
+SKIP = ("lite", "image", "tts", "live", "audio", "embed", "thinking", "exp")
 RPM = int(os.environ.get("GEMINI_RPM", "12"))
 TIMEOUT_MS = 8000
 
@@ -31,6 +32,19 @@ def configured() -> bool:
     return bool(os.environ.get("GEMINI_API_KEY"))
 
 
+def _pick_model(client) -> str | None:
+    """If the configured name is unknown to this key, choose the newest plain Flash model it offers."""
+    names = []
+    for m in client.models.list():
+        name = m.name.split("/")[-1]
+        actions = getattr(m, "supported_actions", None) or []
+        if "flash" in name and "generateContent" in actions and not any(k in name for k in SKIP):
+            names.append(name)
+    stable = [n for n in names if "preview" not in n]
+    pool = sorted(stable or names, reverse=True)
+    return pool[0] if pool else None
+
+
 def _allowed() -> bool:
     now = time.time()
     while _calls and now - _calls[0] > 60:
@@ -40,7 +54,7 @@ def _allowed() -> bool:
 
 def ask_json(prompt: str, image: bytes | None = None, mime: str = "image/png") -> dict | None:
     """Ask Gemini for a JSON object. Returns None on any failure (caller falls back)."""
-    global _client, last_error
+    global _client, last_error, MODEL
     if not configured():
         return None
     key = hashlib.sha256(prompt.encode() + (image or b"")).hexdigest()
@@ -57,10 +71,19 @@ def ask_json(prompt: str, image: bytes | None = None, mime: str = "image/png") -
         parts = [prompt]
         if image:
             parts.insert(0, types.Part.from_bytes(data=image, mime_type=mime))
+        cfg = types.GenerateContentConfig(response_mime_type="application/json", temperature=0.2)
         _calls.append(time.time())
-        resp = _client.models.generate_content(
-            model=MODEL, contents=parts,
-            config=types.GenerateContentConfig(response_mime_type="application/json", temperature=0.2))
+        try:
+            resp = _client.models.generate_content(model=MODEL, contents=parts, config=cfg)
+        except Exception as e:
+            if "NOT_FOUND" not in str(e) and "404" not in str(e):
+                raise
+            picked = _pick_model(_client)
+            if not picked:
+                raise
+            MODEL = picked
+            _calls.append(time.time())
+            resp = _client.models.generate_content(model=MODEL, contents=parts, config=cfg)
         out = json.loads(resp.text)
         if not isinstance(out, dict):
             last_error = "reply was not a JSON object"
