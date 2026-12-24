@@ -7,8 +7,9 @@ EXPLAIN (for Q&A):
     T6 draft_reply      L2  draft a reply and an evidence-pack checklist for the CA
   The graph ENDS at the CA gate (status 'waiting_ca'). The CA can edit the draft (logged in the ledger),
   and T7 "sign and file" is L4: only a CA account can do it, through gates.py. DHAAGA never files.
-  Gemini writes the explanation and draft when available. Guardrails: the deadline is read by code
-  from the notice text, and any rule the AI cites must be one of our known rules, or we fall back.
+  The notice goes to Gemini only through the security gateway: GSTIN, unit code, notice reference and
+  names are masked first, hidden instructions block it or send it to a person, and the reply is checked.
+  The deadline is read by code from the original text, and any rule the AI cites must be one we know.
 """
 
 import re
@@ -16,7 +17,7 @@ from typing import TypedDict
 
 from langgraph.graph import END, START, StateGraph
 
-from app import gemini
+from app.security import gateway
 from app.rules import NOTICE_EXPLAIN, RULES
 
 DATE_RE = re.compile(r"(?:last date|reply (?:by|within)|due)[^0-9]{0,30}(\d{2})-(\d{2})-(\d{4})", re.I)
@@ -24,6 +25,8 @@ KNOWN_CITES = {r["cite"] for r in RULES.values()}
 
 
 class ResolveState(TypedDict, total=False):
+    user: dict
+    security: dict
     unit: dict
     notice: str
     lang: str
@@ -99,16 +102,22 @@ def explain_notice(state: ResolveState) -> ResolveState:
     kind, deadline = classify(text), find_deadline(text)
     base = {**state, "kind": kind, "deadline": deadline}
     rules_text = "\n".join(f"- {r['cite']}: {r['text']}" for r in RULES.values())
-    prompt = (
+    instructions = (
         "You help a small Indian powerloom owner understand a GST notice. Use ONLY these rules and cite them "
-        f"exactly as written:\n{rules_text}\n\nNotice:\n{text}\n\n"
+        f"exactly as written:\n{rules_text}\n\n"
         "Reply with JSON: explain_en (plain English, under 90 words, say clearly whether it is a final order), "
-        "explain_hi (same in simple Hindi), explain_mr (same in simple Marathi), reasons (3 short strings), "
-        "cites (list of rule citations used), draft_reply (formal reply for the CA to edit, with placeholders "
-        "in square brackets for ARN and signature), evidence (list of documents to attach).")
-    got = gemini.ask_json(prompt)
-    ok = (got and all(got.get(k) for k in ("explain_en", "explain_hi", "explain_mr", "draft_reply"))
-          and set(got.get("cites") or []) <= KNOWN_CITES)
+        "explain_hi (same in simple Hindi), explain_mr (same in simple Marathi), reasons (the 3 main reasons the "
+        "department gives in the notice, short), cites (list of rule citations used), draft_reply (formal reply "
+        "for the CA to edit, with placeholders in square brackets for ARN and signature), evidence (list of "
+        "documents to attach).")
+    unit = state["unit"]
+    sec = gateway.run(gateway.AIRequest(
+        purpose="notice_explain", user=state.get("user"), unit_id=unit["unit_id"], instructions=instructions,
+        untrusted={"notice": text}, known={unit["gstin"]: "gstin", unit["unit_id"]: "unit_code"}))
+    got = sec.output
+    ok = bool(got and all(isinstance(got.get(k), str) and got.get(k) for k in
+                          ("explain_en", "explain_hi", "explain_mr", "draft_reply"))
+              and set(got.get("cites") or []) <= KNOWN_CITES)
     fb = _fallback(base)
     if ok:
         out = {"explanation": {"en": got["explain_en"], "hi": got["explain_hi"], "mr": got["explain_mr"]},
@@ -129,7 +138,7 @@ def explain_notice(state: ResolveState) -> ResolveState:
                 out["explanation"][lang] = out["explanation"][lang].rstrip() + " " + line
     steps = state.get("steps", []) + [{"task": "T5", "agent": "ai:notice_explainer",
                                        "summary": f"Notice type {kind}, deadline {deadline}", "source": out["source"]}]
-    return {"kind": kind, "deadline": deadline, "draft_source": out["draft_source"],
+    return {"kind": kind, "deadline": deadline, "draft_source": out["draft_source"], "security": sec,
             **{k: out[k] for k in ("explanation", "reasons", "cites", "source")},
             "draft_reply": out["draft_reply"], "evidence": out["evidence"], "steps": steps}
 
@@ -154,5 +163,5 @@ def build_graph():
 GRAPH = build_graph()
 
 
-def run(unit: dict, notice: str) -> dict:
-    return GRAPH.invoke({"unit": unit, "notice": notice, "steps": []})
+def run(unit: dict, notice: str, user: dict | None = None) -> dict:
+    return GRAPH.invoke({"unit": unit, "notice": notice, "steps": [], "user": user})

@@ -17,7 +17,7 @@ const fmt = (k: string, v: number) => ["gstr1_3b_gap", "itc_excess_2b", "late_fi
 export default function UnitDetail({ unit, dark = false }: { unit: Unit; dark?: boolean }) {
   const [s, setS] = useState<Score | null>(null);
   const [err, setErr] = useState("");
-  useEffect(() => { setS(null); setErr(""); api<Score>(`/units/${unit.unit_id}/score`, { auth: false }).then(setS).catch(e => setErr(e.message)); }, [unit.unit_id]);
+  useEffect(() => { setS(null); setErr(""); api<Score>(`/units/${unit.unit_id}/score`).then(setS).catch(e => setErr(e.message)); }, [unit.unit_id]);
   const muted = dark ? "text-white/70" : "text-ink-2";
   const head = dark ? "text-white" : "text-indigo";
   const maxPush = s ? Math.max(...s.reasons.map(r => Math.abs(r.push)), 0.01) : 1;
@@ -38,8 +38,8 @@ export default function UnitDetail({ unit, dark = false }: { unit: Unit; dark?: 
           <div key={l as string} className={`rounded-lg border p-2 ${dark ? "border-white/15" : "border-line bg-white"}`}><div className={muted}>{l}</div><div className={`num text-xl ${head}`}>{v as number}</div></div>
         ))}
       </div>
-      {err && <p className="text-sm text-sindoor">{err}</p>}
-      {!s ? <Shuttle label="Working out the reasons" /> : (
+      {err && <p className={`text-sm ${muted}`}>{/forbidden|403|not allowed|can't/i.test(err) ? "The reasons behind this score are for GST officers and the unit's own owner and CA." : err}</p>}
+      {err ? null : !s ? <Shuttle label="Working out the reasons" /> : (
         <>
           <div>
             <div className={`mb-1 font-medium ${head}`}>Top reasons for this score</div>

@@ -10,7 +10,7 @@ import { CheckSquare, Square } from "lucide-react";
 import { api, announceChange, ddmmyyyy, inr, when } from "@/lib/api";
 import { useAuth, useRequireRole } from "@/lib/auth";
 import type { Case, Lang, PreventPayload, ResolvePayload } from "@/lib/types";
-import { AiTag, Btn, LangSwitch, ListenButton, Notice, Shuttle, StatusChip } from "@/components/ui";
+import { AiTag, Btn, LangSwitch, ListenButton, Notice, PrivacyTag, Shuttle, StatusChip } from "@/components/ui";
 
 export default function CaPage() {
   const user = useRequireRole(["ca"]);
@@ -144,11 +144,15 @@ function NoticeEditor({ c, onChanged }: { c: Case<ResolvePayload>; onChanged: ()
       <div className="grid gap-4 xl:grid-cols-2">
         <section className="rounded-xl border border-line bg-white p-4">
           <h3 className="mb-2 text-lg font-bold text-indigo">The notice</h3>
+          {p.security?.reasons.some(r => /instruction/i.test(r)) &&
+            <div className="mb-2"><Notice kind="error">This notice has text that tries to give orders to an AI. DHAAGA did not follow it. Read the notice yourself before signing.</Notice></div>}
+          {p.security?.review_required && !p.security.reasons.some(r => /instruction/i.test(r)) &&
+            <div className="mb-2"><Notice>The privacy check wasn&apos;t sure about this notice, so the explanation below is DHAAGA&apos;s pre-written one. Check it against the notice.</Notice></div>}
           <pre className="max-h-72 overflow-auto whitespace-pre-wrap font-sans text-sm text-ink">{p.notice}</pre>
         </section>
         <section className="rounded-xl border border-line bg-white p-4">
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2"><h3 className="text-lg font-bold text-indigo">What it means</h3><LangSwitch lang={lang} setLang={setLang} /></div>
-          <div className="mb-2"><AiTag source={p.source} /></div>
+          <div className="mb-2 flex flex-wrap gap-1.5"><AiTag source={p.source} /><PrivacyTag sec={p.security} /></div>
           <p lang={lang} className="leading-relaxed">{p.explanation[lang]}</p>
           <div className="mt-3 flex flex-wrap items-center gap-3">
             <ListenButton text={p.explanation[lang]} lang={lang} />

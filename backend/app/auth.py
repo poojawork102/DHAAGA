@@ -76,3 +76,16 @@ def user_id_from_header(authorization: str | None) -> str:
     except jwt.InvalidTokenError:
         raise AuthError(401, "Invalid sign-in token. Sign in again.")
     return claims["sub"]
+
+
+def claims_from_header(authorization: str | None) -> dict:
+    """Signed token claims without a database call (used by the read-only unit endpoints)."""
+    if not authorization or not authorization.lower().startswith("bearer "):
+        raise AuthError(401, "Sign in first")
+    try:
+        c = jwt.decode(authorization.split(" ", 1)[1], _secret(), algorithms=[ALGO])
+    except jwt.ExpiredSignatureError:
+        raise AuthError(401, "Your session has ended. Sign in again.")
+    except jwt.InvalidTokenError:
+        raise AuthError(401, "Invalid sign-in token. Sign in again.")
+    return {"user_id": c["sub"], "role": c["role"], "unit_id": c.get("unit")}

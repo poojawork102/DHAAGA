@@ -47,7 +47,7 @@ def test_prevent_finds_a112_mismatches(client):
     assert r["fix"]["extra_tax_to_pay"] == 10099 and r["fix"]["itc_deferred"] == 3810
     assert [s["task"] for s in r["steps"]] == ["T1", "T2", "T3", "T4"]
     assert "₹10,099" in r["message"]["hi"] and "₹10,099" in r["message"]["mr"]
-    assert r["bill_source"] == "fallback"
+    assert r["bill_source"] == "sample" and r["security"]["route"] == "local"
 
 
 def test_owner_gate_is_enforced(client):
@@ -85,7 +85,9 @@ def test_resolve_notice_explained_and_ca_files(client):
     assert filed["status"] == "done" and filed["effect"]["filed"]
     detail = client.get(f"/cases/{case}", headers=H("ca-1")).json()
     assert detail["payload"]["draft_reply"] == "Edited by CA"
-    assert [e["action"] for e in detail["ledger"]] == ["ai:T5", "ai:T6", "edit:T6", "approve:T6"]
+    acts = [e["action"] for e in detail["ledger"]]
+    assert acts[:2] == ["ai:T5", "ai:T6"] and acts[-2:] == ["edit:T6", "approve:T6"]
+    assert any(a.startswith("security:") for a in acts)
 
 
 def test_ledger_chain_verifies_and_detects_tampering(client):

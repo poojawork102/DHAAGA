@@ -3,6 +3,7 @@ assistant.py — the owner's voice agent (PRD 4: owners prefer voice in Hindi or
 
 EXPLAIN (for Q&A):
   The browser turns the owner's speech into text (Web Speech API) and speaks the answer back.
+  The question is untrusted: it goes through the security gateway (injection screen, masking).
   This file only answers the question, using ONLY the owner's own open cases as facts:
   amounts, deadlines and next steps come from the database, never from the model's memory.
   Gemini phrases the answer in the owner's language when it is available; otherwise a rule-based
@@ -12,7 +13,7 @@ EXPLAIN (for Q&A):
 
 import json
 
-from app import gemini
+from app.security import gateway
 
 LANG_NAMES = {"en": "English", "hi": "Hindi", "mr": "Marathi"}
 
@@ -49,16 +50,17 @@ def facts_for(cases: list[dict]) -> dict:
     return out
 
 
-def answer(question: str, lang: str, facts: dict) -> dict:
+def answer(question: str, lang: str, facts: dict, user: dict | None = None) -> dict:
     lang = lang if lang in LANG_NAMES else "hi"
-    prompt = ("You are DHAAGA, a helper for a small powerloom owner in Bhiwandi. Answer the owner's question in "
-              f"simple {LANG_NAMES[lang]}, in at most 3 short sentences, using ONLY these facts about their open "
-              f"cases:\n{json.dumps(facts)}\nIf the facts don't answer it, say their CA will help. Never promise an "
-              "outcome. You cannot approve or file anything; tell them which button to press instead.\n"
-              f"Question: {question}\nReply with JSON: {{\"answer\": \"...\"}}")
-    got = gemini.ask_json(prompt)
+    instructions = (f"You are DHAAGA, a helper for a small powerloom owner in Bhiwandi. Answer the owner's question "
+                    f"in simple {LANG_NAMES[lang]}, in at most 3 short sentences, using ONLY the facts given. If the "
+                    "facts don't answer it, say their CA will help. Never promise an outcome. You cannot approve or "
+                    "file anything; tell them which button to press instead. Reply with JSON: {\"answer\": \"...\"}")
+    sec = gateway.run(gateway.AIRequest(purpose="owner_assist", user=user, unit_id=(user or {}).get("unit_id"),
+                                        instructions=instructions, untrusted={"question": question}, facts=facts))
+    got = sec.output
     if got and isinstance(got.get("answer"), str) and got["answer"].strip():
-        return {"answer": got["answer"].strip(), "lang": lang, "source": "gemini"}
+        return {"answer": got["answer"].strip(), "lang": lang, "source": "gemini", "security": sec}
     q = question.lower()
     wants_notice = any(w in q for w in ("notice", "नोटिस", "नोटीस", "itc", "deadline", "तारीख", "penalty", "जुर्माना",
                                         "दंड"))
@@ -72,4 +74,4 @@ def answer(question: str, lang: str, facts: dict) -> dict:
         text = FALLBACK["fix"][lang].format(tax=f["extra_tax"], defer=f["credit_deferred"])
     else:
         text = FALLBACK["none"][lang]
-    return {"answer": text, "lang": lang, "source": "fallback"}
+    return {"answer": text, "lang": lang, "source": "fallback", "security": sec}

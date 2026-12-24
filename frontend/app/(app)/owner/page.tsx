@@ -11,8 +11,8 @@ import { api, announceChange, API, ddmmyyyy, inr } from "@/lib/api";
 import { useRequireRole } from "@/lib/auth";
 import { fileToDataUrl, urlToDataUrl } from "@/lib/image";
 import { canListen, listen, speak, stopSpeaking } from "@/lib/voice";
-import type { Case, Lang, PreventPayload, ResolvePayload } from "@/lib/types";
-import { AiTag, Btn, LangSwitch, ListenButton, Notice, Shuttle, StatusChip, Thread } from "@/components/ui";
+import type { Case, Lang, PreventPayload, ResolvePayload, Security } from "@/lib/types";
+import { AiTag, Btn, LangSwitch, ListenButton, Notice, PrivacyTag, Shuttle, StatusChip, Thread } from "@/components/ui";
 
 const T = {
   hello: { en: "Namaste. Send me a photo of a purchase bill before you file, or forward a GST notice. I'll check it and explain it in your language. Nothing is filed without you.",
@@ -24,11 +24,52 @@ const T = {
   approved: { en: "Fix approved. Return updated for", hi: "फ़िक्स मंज़ूर। रिटर्न अपडेट हुआ:", mr: "दुरुस्ती मंजूर. रिटर्न अपडेट झाले:" },
   ca: { en: "Your CA is preparing the reply.", hi: "आपके CA जवाब तैयार कर रहे हैं।", mr: "तुमचे CA उत्तर तयार करत आहेत." },
   filed: { en: "Your CA has signed and filed the reply.", hi: "आपके CA ने जवाब पर हस्ताक्षर करके फ़ाइल कर दिया है।", mr: "तुमच्या CA ने उत्तरावर सही करून फाइल केले आहे." },
+  typeBill: { en: "This photo was not read, so nothing left your phone. Type three things from the bill:",
+    hi: "यह फ़ोटो पढ़ी नहीं गई, इसलिए कुछ भी आपके फ़ोन से बाहर नहीं गया। बिल से तीन चीज़ें लिखें:",
+    mr: "हा फोटो वाचला गेला नाही, त्यामुळे काहीही तुमच्या फोनबाहेर गेले नाही. बिलातील तीन गोष्टी लिहा:" },
+  check: { en: "Check this bill", hi: "यह बिल जाँचें", mr: "हे बिल तपासा" },
   deadline: { en: "Reply by", hi: "जवाब की आखिरी तारीख", mr: "उत्तराची शेवटची तारीख" },
 };
 
 type Chat = { kind: "case"; c: Case; image?: string; fresh: boolean } | { kind: "q"; text: string; voice: boolean } |
-  { kind: "a"; text: string; lang: Lang; source: string };
+  { kind: "a"; text: string; lang: Lang; source: string; security?: Security };
+
+const GSTIN_RE = /^\d{2}[A-Z0-9]{10}[0-9A-Z]Z[0-9A-Z]$/;
+
+/* Shown when a bill photo could not be read on the device. The owner types the three facts the checks need. */
+function TypeBill({ c, lang, onDone }: { c: Case<PreventPayload>; lang: Lang; onDone: (newId: number) => void }) {
+  const [g, setG] = useState(""); const [no, setNo] = useState(""); const [tax, setTax] = useState("");
+  const [busy, setBusy] = useState(false); const [err, setErr] = useState("");
+  async function submit(e: React.FormEvent) {
+    e.preventDefault(); setErr("");
+    const gstin = g.trim().toUpperCase(), amount = Number(tax.replace(/[,₹\s]/g, ""));
+    if (!GSTIN_RE.test(gstin)) { setErr("Supplier GSTIN should be 15 characters, like 27ABCDE1234F1Z5."); return; }
+    if (!no.trim()) { setErr("Type the bill number printed on the bill."); return; }
+    if (!(amount > 0)) { setErr("Type the total GST on the bill in rupees, like 3810."); return; }
+    setBusy(true);
+    try {
+      const r = await api<{ case_id: number }>("/prevent/check", { method: "POST",
+        body: { unit_id: c.unit_id, bill: { supplier_gstin: gstin, invoice_no: no.trim(), total_tax: amount } } });
+      if (c.status.startsWith("waiting")) await api(`/cases/${c.case_id}/decide`, { method: "POST", body: { decision: "reject", note: `Replaced by typed bill, case ${r.case_id}` } }).catch(() => {});
+      announceChange(); onDone(r.case_id);
+    } catch (e) { setErr((e as Error).message); }
+    finally { setBusy(false); }
+  }
+  const field = "h-11 w-full rounded-lg border border-line bg-white px-3 outline-none focus:border-indigo";
+  return (
+    <form onSubmit={submit} className="space-y-2 rounded-xl bg-muslin p-3 text-sm">
+      <p lang={lang} className="text-ink">{T.typeBill[lang]}</p>
+      <label className="block"><span className="text-ink-2">Supplier GSTIN</span>
+        <input value={g} onChange={e => setG(e.target.value)} autoCapitalize="characters" maxLength={15} className={`${field} num uppercase`} /></label>
+      <div className="grid grid-cols-2 gap-2">
+        <label className="block"><span className="text-ink-2">Bill number</span><input value={no} onChange={e => setNo(e.target.value)} maxLength={40} className={field} /></label>
+        <label className="block"><span className="text-ink-2">Total GST (₹)</span><input value={tax} onChange={e => setTax(e.target.value)} inputMode="decimal" className={`${field} num`} /></label>
+      </div>
+      <Btn kind="primary" busy={busy} type="submit">{T.check[lang]}</Btn>
+      {err && <p role="alert" className="text-sindoor">{err}</p>}
+    </form>
+  );
+}
 
 const MONTHS: Record<Lang, string[]> = {
   en: ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"],
@@ -45,8 +86,9 @@ function Bubble({ me, children }: { me?: boolean; children: React.ReactNode }) {
   );
 }
 
-function FixCard({ c, lang, fresh, onDecided }: { c: Case<PreventPayload>; lang: Lang; fresh: boolean; onDecided: () => void }) {
+function FixCard({ c, lang, fresh, onDecided, onTyped }: { c: Case<PreventPayload>; lang: Lang; fresh: boolean; onDecided: () => void; onTyped: (id: number) => void }) {
   const p = c.payload;
+  const unread = p.bill_source === "manual_needed" || p.bill_source === "blocked";
   const [busy, setBusy] = useState<"" | "approve" | "reject">("");
   const [err, setErr] = useState("");
   const waiting = c.status.startsWith("waiting");
@@ -58,13 +100,20 @@ function FixCard({ c, lang, fresh, onDecided }: { c: Case<PreventPayload>; lang:
   }
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-2"><AiTag source={p.bill_source} /><StatusChip status={c.status} /></div>
+      <div className="flex flex-wrap items-center gap-2"><AiTag source={p.bill_source} /><PrivacyTag sec={p.security} /><StatusChip status={c.status} /></div>
       <Thread steps={["T1", "T2", "T3", "T4"]} labels={["Read bill", "Check returns", "Supplier", "Fix"]} done={!waiting} animate={fresh} gateLabel="" />
-      <div className="rounded-xl bg-muslin p-3 text-sm">
+      {unread && waiting ? <>
+        <TypeBill c={c} lang={lang} onDone={onTyped} />
+        <div className="flex flex-wrap items-center gap-2">
+          <Btn kind="ghost" busy={busy === "reject"} onClick={() => decide("reject")}>{T.notnow[lang]}</Btn>
+          <Link href={`/cases/${c.case_id}`} className="text-sm text-indigo underline-offset-2 hover:underline">Case {c.case_id} details</Link>
+        </div>
+      </> : <>
+      {!unread && <div className="rounded-xl bg-muslin p-3 text-sm">
         <div className="font-medium text-indigo">{p.bill.supplier_name}</div>
-        <div className="text-ink-2">Bill {p.bill.invoice_no}, {ddmmyyyy(p.bill.invoice_date)}. Tax {inr(p.bill.total_tax)} on {inr(p.bill.taxable_value)}</div>
+        <div className="text-ink-2">Bill {p.bill.invoice_no}{p.bill.invoice_date ? `, ${ddmmyyyy(p.bill.invoice_date)}` : ""}. Tax {inr(p.bill.total_tax)}{p.bill.taxable_value ? ` on ${inr(p.bill.taxable_value)}` : ""}</div>
         {p.bill.checks && p.bill.checks.length > 0 && <div className="mt-1 text-sindoor">{p.bill.checks.join(" ")}</div>}
-      </div>
+      </div>}
       <p className="whitespace-pre-line text-[15px] leading-relaxed" lang={lang}>{p.message[lang]}</p>
       <div className="grid grid-cols-2 gap-2 text-sm">
         <div className="rounded-lg border border-line p-2"><div className="text-ink-2">Pay in GSTR-3B</div><div className="num text-lg text-indigo">{inr(p.fix.gstr3b_tax.before)} to {inr(p.fix.gstr3b_tax.after)}</div></div>
@@ -79,6 +128,7 @@ function FixCard({ c, lang, fresh, onDecided }: { c: Case<PreventPayload>; lang:
         </>}
         <Link href={`/cases/${c.case_id}`} className="text-sm text-indigo underline-offset-2 hover:underline">Case {c.case_id} details</Link>
       </div>
+      </>}
       {c.status === "done" && <Notice kind="ok">{T.approved[lang]} {period(p.fix.period, lang)}.</Notice>}
       {err && <Notice kind="error">{err}</Notice>}
     </div>
@@ -89,7 +139,7 @@ function NoticeCard({ c, lang }: { c: Case<ResolvePayload>; lang: Lang }) {
   const p = c.payload;
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-2"><AiTag source={p.source} /><StatusChip status={c.status} /></div>
+      <div className="flex flex-wrap items-center gap-2"><AiTag source={p.source} /><PrivacyTag sec={p.security} /><StatusChip status={c.status} /></div>
       <p className="text-[15px] leading-relaxed" lang={lang}>{p.explanation[lang]}</p>
       {p.deadline && <div className="rounded-xl bg-saffron-soft p-3"><div className="text-sm text-saffron-deep">{T.deadline[lang]}</div><div className="num text-2xl font-bold text-saffron-deep">{ddmmyyyy(p.deadline)}</div></div>}
       <p className="text-sm text-ink-2">{c.status === "done" ? T.filed[lang] : T.ca[lang]}</p>
@@ -170,8 +220,8 @@ export default function OwnerPage() {
     if (!question) { setErr("Type or say a question first."); return; }
     setErr(""); setQ(""); setItems(p => [...p, { kind: "q", text: question, voice }]); setWorking("Thinking");
     try {
-      const r = await api<{ answer: string; lang: Lang; source: string }>("/assistant/ask", { method: "POST", body: { question, lang } });
-      setItems(p => [...p, { kind: "a", text: r.answer, lang: r.lang, source: r.source }]);
+      const r = await api<{ answer: string; lang: Lang; source: string; security?: Security }>("/assistant/ask", { method: "POST", body: { question, lang } });
+      setItems(p => [...p, { kind: "a", text: r.answer, lang: r.lang, source: r.source, security: r.security }]);
       if (voice) speak(r.answer, r.lang);   // silently skipped if this browser has no voice for the language
     } catch (e) { setErr((e as Error).message); }
     finally { setWorking(""); }
@@ -196,7 +246,7 @@ export default function OwnerPage() {
           {loading && <Shuttle label="Loading your messages" />}
           {items.map((it, i) => {
             if (it.kind === "q") return <Bubble key={`q${i}`} me><p className="flex items-start gap-2">{it.voice && <Mic size={15} className="mt-1 flex-none text-check-deep" aria-label="Asked by voice" />}{it.text}</p></Bubble>;
-            if (it.kind === "a") return <Bubble key={`a${i}`}><div className="mb-1"><AiTag source={it.source} /></div><p lang={it.lang} className="text-[15px] leading-relaxed">{it.text}</p><div className="mt-2"><ListenButton text={it.text} lang={it.lang} /></div></Bubble>;
+            if (it.kind === "a") return <Bubble key={`a${i}`}><div className="mb-1 flex flex-wrap gap-1.5"><AiTag source={it.source} /><PrivacyTag sec={it.security} /></div><p lang={it.lang} className="text-[15px] leading-relaxed">{it.text}</p><div className="mt-2"><ListenButton text={it.text} lang={it.lang} /></div></Bubble>;
             const c = it.c;
             return (
               <div key={`c${c.case_id}`} className="space-y-3">
@@ -204,7 +254,7 @@ export default function OwnerPage() {
                   ? (it.image ? <img src={it.image} alt="Bill photo sent" className="max-h-52 rounded-lg" /> : <span className="flex items-center gap-2"><ImageIcon size={16} aria-hidden="true" />Bill photo sent</span>)
                   : <span className="flex items-center gap-2"><FileText size={16} aria-hidden="true" />Forwarded a GST notice</span>}</Bubble>
                 <Bubble>{c.loop === "prevent"
-                  ? <FixCard c={c as Case<PreventPayload>} lang={lang} fresh={it.fresh} onDecided={load} />
+                  ? <FixCard c={c as Case<PreventPayload>} lang={lang} fresh={it.fresh} onDecided={load} onTyped={id => { fresh.current.add(id); load(); }} />
                   : <NoticeCard c={c as Case<ResolvePayload>} lang={lang} />}</Bubble>
               </div>
             );

@@ -23,15 +23,22 @@ export interface Bill {
   total_tax?: number; checks?: string[];
 }
 
+/* What the privacy gateway decided for an AI step (no content, just the decision). */
+export interface Security {
+  decision: "ALLOW" | "SANITISE" | "BLOCK" | "HUMAN_REVIEW"; route: "external" | "local";
+  masked: Record<string, number>; external_used: boolean; review_required: boolean; reasons: string[];
+  request_id: string; policy_version: string;
+}
+
 export interface PreventPayload {
-  bill: Bill; bill_source: string; issues: Issue[]; supplier: Record<string, unknown>; fix: Fix;
+  bill: Bill; bill_source: string; security?: Security; issues: Issue[]; supplier: Record<string, unknown>; fix: Fix;
   message: Record<Lang, string>; return: Record<string, number | string>; result?: Record<string, unknown>;
 }
 
 export interface ResolvePayload {
   kind: string; deadline: string | null; explanation: Record<Lang, string>; reasons: string[]; cites: string[];
   draft_reply: string; evidence: string[]; source: string; draft_source: string; notice: string;
-  edited_by?: string; result?: Record<string, unknown>;
+  edited_by?: string; result?: Record<string, unknown>; security?: Security;
 }
 
 export interface Case<P = PreventPayload | ResolvePayload> {
@@ -50,7 +57,7 @@ export interface Reason { feature: string; reason: string; value: number; push: 
 
 export interface Unit {
   unit_id: string; gstin: string; looms: number; karigars: number; free_looms: number; score: number;
-  track: "friction" | "review" | "fraud_review"; reasons: Reason[]; [k: string]: unknown;
+  track: "friction" | "review" | "fraud_review"; reasons: Reason[]; anonymous?: boolean; [k: string]: unknown;
 }
 
 export interface Kpis {

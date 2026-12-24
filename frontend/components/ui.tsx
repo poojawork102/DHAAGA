@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Volume2, Square, Loader2 } from "lucide-react";
 import { speak, stopSpeaking, canSpeak, hasVoice, voicesReady, NO_VOICE } from "@/lib/voice";
-import type { Lang, Unit } from "@/lib/types";
+import type { Lang, Security, Unit } from "@/lib/types";
 
 export const TRACK_LABEL: Record<Unit["track"], string> = {
   friction: "Friction", review: "Review", fraud_review: "Fraud review",
@@ -27,12 +27,38 @@ export function StatusChip({ status }: { status: string }) {
   return <span className={`inline-block rounded-md px-2 py-0.5 text-sm font-medium ${cls}`}>{label}</span>;
 }
 
+const SOURCE_LABEL: Record<string, string> = {
+  fallback: "Pre-written answer", manual: "Typed by you", sample: "Sample bill",
+  local_ai: "Read on this device", manual_needed: "Not read yet", blocked: "Stopped by privacy check",
+};
 export function AiTag({ source }: { source?: string }) {
-  const fallback = source === "fallback";
+  const plain = source && source in SOURCE_LABEL;
   return (
-    <span className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-xs font-medium ${fallback ? "bg-indigo-soft text-indigo-2" : "bg-saffron-soft text-saffron-deep"}`}>
-      {fallback ? "Pre-written answer (AI unavailable)" : "Drafted by DHAAGA. You decide."}
+    <span className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-xs font-medium ${plain ? "bg-indigo-soft text-indigo-2" : "bg-saffron-soft text-saffron-deep"}`}>
+      {plain ? SOURCE_LABEL[source!] : "Drafted by DHAAGA. You decide."}
     </span>
+  );
+}
+
+const KIND_NAME: Record<string, string> = {
+  gstin: "GSTIN", pan: "PAN", aadhaar: "Aadhaar", phone: "phone", email: "email", ifsc: "IFSC",
+  bank_account: "bank account", upi: "UPI ID", unit_code: "unit code", reference: "reference",
+  party: "name", invoice: "bill number",
+};
+/* What the privacy gateway did with this AI step, in one short line. Content is never shown here. */
+export function PrivacyTag({ sec }: { sec?: Security }) {
+  if (!sec) return null;
+  const hidden = Object.entries(sec.masked || {}).map(([k, n]) => `${n} ${KIND_NAME[k] || k}`).join(", ");
+  const [text, cls] =
+    sec.decision === "BLOCK" && /isn't running/.test(sec.reasons[0] || "") ? ["AI off: the local privacy check isn't running. Rules answered.", "bg-indigo-soft text-indigo-2"] :
+    sec.decision === "BLOCK" ? [`Privacy check stopped the AI: ${(sec.reasons[0] || "policy").replace(/\.$/, "")}. Rules answered.`, "bg-sindoor-soft text-sindoor"] :
+    sec.decision === "HUMAN_REVIEW" ? ["Flagged for a person to check before use", "bg-saffron-soft text-saffron-deep"] :
+    sec.route === "local" ? ["Stayed on this system", "bg-check-soft text-check-deep"] :
+    hidden ? [`Sent to Gemini with ${hidden} hidden`, "bg-check-soft text-check-deep"] :
+    ["Sent to Gemini, nothing personal in it", "bg-check-soft text-check-deep"];
+  return (
+    <span title={`Policy ${sec.policy_version}. Request ${sec.request_id}.`}
+      className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-xs font-medium ${cls}`}>{text}</span>
   );
 }
 

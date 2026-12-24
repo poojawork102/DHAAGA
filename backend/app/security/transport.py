@@ -1,8 +1,12 @@
 """
-gemini.py — the only place DHAAGA calls an LLM (Gemini Flash).
+transport.py — the only code that talks to Gemini. PRIVATE: only security/gateway.py may import it
+(tests/test_security.py fails the build if any other module does).
 
 EXPLAIN (for Q&A), PRD 8.4 guardrails:
-  - Synthetic data only is ever sent (fake 27DEMO GSTINs, made-up names).
+  - It sends only what the gateway approved: masked text, never images, never raw documents.
+  - Host allowlist: requests go only to the hosts in security_policy.json (Gemini's API host).
+  - Our instructions go in Gemini's system_instruction; untrusted document text goes separately in the
+    user turn, fenced in <untrusted_document> tags, so the two are never mixed.
   - The key lives in the GEMINI_API_KEY environment variable on Vercel, never in code.
   - Rate limit: at most GEMINI_RPM calls per minute per server instance (default 12).
   - Cache: the same prompt is answered once per instance.
@@ -45,12 +49,17 @@ def _allowed() -> bool:
     return len(_calls) < RPM
 
 
-def ask_json(prompt: str, image: bytes | None = None, mime: str = "image/png") -> dict | None:
-    """Ask Gemini for a JSON object. Returns None on any failure (caller falls back)."""
+def ask_json(system: str, user_text: str) -> dict | None:
+    """Ask Gemini for a JSON object (text only). Returns None on any failure (the gateway falls back)."""
     global _client, last_error, MODEL
     if not configured():
         return None
-    key = hashlib.sha256(prompt.encode() + (image or b"")).hexdigest()
+    from app.security import policy
+    host = "generativelanguage.googleapis.com"
+    if host not in policy.policy()["external_hosts"]:
+        last_error = "host not allowed by policy"
+        return None
+    key = hashlib.sha256(system.encode() + b"\0" + user_text.encode()).hexdigest()
     if key in _cache:
         return _cache[key]
     if not _allowed():
@@ -60,16 +69,15 @@ def ask_json(prompt: str, image: bytes | None = None, mime: str = "image/png") -
         from google.genai import types
         if _client is None:
             _client = genai.Client(api_key=os.environ["GEMINI_API_KEY"],
-                                   http_options=types.HttpOptions(timeout=TIMEOUT_MS))
-        parts = [prompt]
-        if image:
-            parts.insert(0, types.Part.from_bytes(data=image, mime_type=mime))
+                                   http_options=types.HttpOptions(timeout=TIMEOUT_MS, base_url=f"https://{host}/"))
+        parts = [user_text]
         order = [MODEL] + [m for m in CANDIDATES if m != MODEL]
         resp, errors, start = None, [], time.time()
         for name in order:
             if not _allowed() or time.time() - start > TOTAL_BUDGET_S:
                 break
-            cfg = types.GenerateContentConfig(response_mime_type="application/json", temperature=0.2)
+            cfg = types.GenerateContentConfig(response_mime_type="application/json", temperature=0.2,
+                                              system_instruction=system)
             if name.startswith("gemini-2.5"):   # extraction and short explanations don't need "thinking"
                 cfg.thinking_config = types.ThinkingConfig(thinking_budget=0)
             _calls.append(time.time())
@@ -79,12 +87,12 @@ def ask_json(prompt: str, image: bytes | None = None, mime: str = "image/png") -
                 break
             except Exception as e:
                 msg = str(e)
-                errors.append(f"{name}: {msg[:60]}")
+                errors.append(f"{name}: {type(e).__name__}")
                 if not any(code in msg for code in ("404", "NOT_FOUND", "429", "RESOURCE_EXHAUSTED", "500", "INTERNAL", "503", "UNAVAILABLE",
                                                     "504", "DEADLINE", "imed out", "Timeout")):
                     raise
         if resp is None:
-            last_error = "; ".join(errors)[:300] or "rate limit reached"
+            last_error = "; ".join(errors)[:200] or "rate limit reached"
             return None
         out = _parse(resp.text)
         if not isinstance(out, dict):
@@ -94,7 +102,7 @@ def ask_json(prompt: str, image: bytes | None = None, mime: str = "image/png") -
         last_error = None
         return out
     except Exception as e:
-        last_error = f"{type(e).__name__}: {str(e)[:200]}"
+        last_error = type(e).__name__   # type only: messages can echo request content
         return None
 
 

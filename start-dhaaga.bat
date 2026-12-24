@@ -25,6 +25,12 @@ echo [2/4] Website packages...
 findstr /c:"NEXT_PUBLIC_API_URL=/api" frontend\.env.local >nul 2>nul || ( copy /y frontend\.env.example frontend\.env.local >nul )
 if not exist frontend\node_modules ( pushd frontend & call npm install & popd )
 
+where ollama >nul 2>nul && (
+  ollama list | findstr /i "qwen3.5" >nul || echo Tip: run "ollama pull qwen3.5:2b" once so AI steps can run privately on this laptop.
+) || (
+  echo Note: Ollama is not installed, so AI steps are blocked and DHAAGA uses pre-written answers. See docs\SECURITY.md.
+)
+
 echo [3/4] Starting the API on http://127.0.0.1:8000 ...
 start "DHAAGA API" cmd /k "cd /d %~dp0backend && .venv\Scripts\activate.bat && python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload"
 

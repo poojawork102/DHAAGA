@@ -23,7 +23,7 @@ export default function OfficerPage() {
   const [real, setReal] = useState<RealCard | null>(null);
   const [err, setErr] = useState("");
   useEffect(() => {
-    api<Unit[]>("/units", { auth: false }).then(u => { setUnits(u); setSel(u[0]?.unit_id ?? null); }).catch(e => setErr(e.message));
+    api<Unit[]>("/units").then(u => { setUnits(u); setSel(u[0]?.unit_id ?? null); }).catch(e => setErr(e.message));
     api<Card>("/model/card", { auth: false }).then(setCard).catch(() => {});
     api<RealCard>("/model/card/real", { auth: false }).then(setReal).catch(() => {});
   }, []);

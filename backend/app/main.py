@@ -23,10 +23,13 @@ load_dotenv()   # local runs read backend/.env; on Vercel the env vars are set i
 from functools import lru_cache
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, Header, HTTPException, Request
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 
-from app import gemini
+from app import auth
+from app.security import gateway, policy as sec_policy
+from app.security.logfilter import install as install_log_redaction
 from app.db import connect, counts, db_url, seed
 from app.model import _load as load_model
 from app.model import score_unit
@@ -34,18 +37,26 @@ from app.routes import router
 
 ROOT = Path(__file__).resolve().parents[1]
 
-app = FastAPI(title="DHAAGA API", version="0.3.0",
+app = FastAPI(title="DHAAGA API", version="0.4.0",
               description="Synthetic data only. GSTINs starting 27DEMO are fake.")
 
-app.include_router(router)  # Day 3 loop endpoints: see routes.py
+app.include_router(router)  # loop endpoints: see routes.py
+install_log_redaction()     # identifiers and secrets never reach the logs
 
-# The Next.js frontend (another Vercel project) calls this API from the browser.
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=os.environ.get("ALLOWED_ORIGINS", "*").split(","),
-    allow_methods=["GET", "POST", "PATCH"],
-    allow_headers=["*"],
-)
+# The website forwards /api/* to this API from its own server, so browsers never call it cross-site.
+# Only origins listed in ALLOWED_ORIGINS (comma-separated) may; by default none.
+_origins = [o.strip() for o in os.environ.get("ALLOWED_ORIGINS", "").split(",") if o.strip()]
+if _origins:
+    app.add_middleware(CORSMiddleware, allow_origins=_origins, allow_methods=["GET", "POST", "PATCH"],
+                       allow_headers=["Authorization", "Content-Type"])
+
+
+@app.exception_handler(Exception)
+async def safe_errors(request: Request, exc: Exception):
+    """Never send stack traces or internal messages (which can echo data) to the browser."""
+    import logging
+    logging.getLogger("dhaaga").error("Unhandled %s on %s", type(exc).__name__, request.url.path)
+    return JSONResponse(status_code=500, content={"detail": "Something went wrong on the server. Try again."})
 
 
 @lru_cache(maxsize=1)
@@ -95,8 +106,7 @@ def root():
 def health():
     _, card = load_model()
     return {"status": "ok", "database": db_status(), "model_version": card["version"],
-            "gemini_configured": bool(os.environ.get("GEMINI_API_KEY")),
-            "gemini_model": gemini.MODEL, "gemini_last_error": gemini.last_error}
+            "security": gateway.status()}
 
 
 @app.get("/model/card")
@@ -120,20 +130,43 @@ def public_unit(u: dict) -> dict:
     return {k: v for k, v in u.items() if k not in hidden}
 
 
+def _claims(authorization: str | None) -> dict:
+    try:
+        return auth.claims_from_header(authorization)
+    except auth.AuthError as e:
+        raise HTTPException(e.status, e.msg)
+
+
+def _anon(u: dict, s: dict) -> dict:
+    """Another business's unit, as an owner or CA sees it: a block on the map, nothing more."""
+    import hashlib
+    return {"unit_id": "anon-" + hashlib.sha256(("dhaaga|" + u["unit_id"]).encode()).hexdigest()[:6],
+            "looms": u["looms"], "track": s["track"], "anonymous": True}
+
+
 @app.get("/units")
-def list_units():
+def list_units(authorization: str | None = Header(default=None)):
+    """Officers and the DIC see every unit. An owner sees their own unit in full and others anonymised;
+    a CA sees assigned clients in full and others anonymised. No GSTINs or scores of other businesses."""
+    who = _claims(authorization)
     c = cluster()
     out = []
     for uid, u in c["units"].items():
         s = score_unit(u, c["returns"][uid])
-        out.append({**public_unit(u), "score": s["score"], "track": s["track"]})
-    return sorted(out, key=lambda x: -x["score"])
+        full = who["role"] in ("officer", "dic") or sec_policy.may_act_for_unit(who, uid)
+        out.append({**public_unit(u), "score": s["score"], "track": s["track"]} if full else _anon(u, s))
+    return sorted(out, key=lambda x: -x.get("score", -1))
 
 
 @app.get("/units/{unit_id}/score")
-def unit_score(unit_id: str):
+def unit_score(unit_id: str, authorization: str | None = Header(default=None)):
+    """Score reasons and features: officers for any unit; an owner or CA only for their own units.
+    The DIC works on jobs, not fraud signals, so gets no reasons."""
+    who = _claims(authorization)
     c = cluster()
     u = c["units"].get(unit_id)
     if not u:
         raise HTTPException(404, f"Unknown unit {unit_id}")
+    if who["role"] == "dic" or (who["role"] != "officer" and not sec_policy.may_act_for_unit(who, unit_id)):
+        raise HTTPException(403, "You can't see this unit's risk details")
     return score_unit(u, c["returns"][unit_id])

@@ -12,6 +12,7 @@ dependencies = [
     "google-genai",
     "PyJWT==2.*",
     "python-dotenv",
+    "httpx",
 ]
 
 [tool.vercel]

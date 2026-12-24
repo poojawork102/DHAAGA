@@ -18,7 +18,7 @@ export default function ClusterPage() {
   const [q, setQ] = useState("");
   const [err, setErr] = useState("");
   useEffect(() => {
-    api<Unit[]>("/units", { auth: false }).then(u => {
+    api<Unit[]>("/units").then(u => {
       const sorted = u.slice().sort((a, b) => a.unit_id.localeCompare(b.unit_id));
       setUnits(sorted); setSel(user?.unit_id || "A-112");
     }).catch(e => setErr(e.message));
@@ -29,15 +29,17 @@ export default function ClusterPage() {
     units?.forEach(u => { c[u.track] += 1; });
     return c;
   }, [units]);
-  const shown = (units || []).filter(u => (filter === "all" || u.track === filter) && u.unit_id.toLowerCase().includes(q.toLowerCase()));
+  const visible = (units || []).filter(u => !u.anonymous);      // owners and CAs see only their own units by name
+  const hidden = (units?.length || 0) - visible.length;
+  const shown = visible.filter(u => (filter === "all" || u.track === filter) && u.unit_id.toLowerCase().includes(q.toLowerCase()));
   const current = units?.find(u => u.unit_id === sel) || null;
-  const karigars = units?.reduce((a, u) => a + u.karigars, 0) || 0;
+  const karigars = visible.reduce((a, u) => a + (u.karigars || 0), 0);
 
   if (!user) return null;
   return (
     <div className="px-4 py-5 lg:px-8">
       <h1 className="text-3xl font-bold text-indigo">Bhiwandi cluster</h1>
-      <p className="mb-4 text-ink-2">{units ? `${units.length} units, ${karigars.toLocaleString("en-IN")} karigars. ` : ""}Each block is a unit: taller means more looms, colour is the model&apos;s track. Drag to turn, tap a block to open it.</p>
+      <p className="mb-4 text-ink-2">{units ? (hidden ? `${units.length} units. ${hidden} belong to other businesses, so they show only size and track, with no name. ` : `${units.length} units, ${karigars.toLocaleString("en-IN")} karigars. `) : ""}Each block is a unit: taller means more looms, colour is the model&apos;s track. Drag to turn, tap a block to open it.</p>
       {err && <Notice kind="error">{err}</Notice>}
       <div className="grid gap-5 xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
         <div className="space-y-3">
@@ -52,13 +54,19 @@ export default function ClusterPage() {
           </div>
         </div>
         <div className="rounded-2xl border border-line bg-white p-4">
-          {current ? <UnitDetail unit={current} /> : <p className="text-ink-2">Tap a block on the map or pick a unit below.</p>}
+          {current?.anonymous ? (
+            <div className="space-y-2">
+              <div className="text-2xl font-bold text-indigo">Another business</div>
+              <div className="flex items-center gap-2 text-sm text-ink-2"><span className="num">{current.looms} looms</span><TrackChip track={current.track} /></div>
+              <p className="text-ink-2">This unit belongs to someone else, so its name, GSTIN and reasons stay private. Only GST and DIC officers can open it.</p>
+            </div>
+          ) : current ? <UnitDetail unit={current} /> : <p className="text-ink-2">Tap a block on the map or pick a unit below.</p>}
         </div>
       </div>
 
       <section className="mt-6">
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-xl font-bold text-indigo">All units</h2>
+          <h2 className="text-xl font-bold text-indigo">{hidden ? "Your units" : "All units"}</h2>
           <label className="text-sm"><span className="sr-only">Find a unit</span>
             <input value={q} onChange={e => setQ(e.target.value)} placeholder="Find a unit, e.g. A-112" className="h-10 w-56 rounded-lg border border-line bg-white px-3 outline-none focus:border-indigo" /></label>
         </div>

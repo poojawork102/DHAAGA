@@ -1,0 +1,27 @@
+{
+  "version": "2026-12-25.1",
+  "_note": "DHAAGA AI security policy. The deterministic rules here are final: the local SLM can only make a decision stricter. Change this file, not the code, to tune rules; every decision records this version.",
+  "external_hosts": ["generativelanguage.googleapis.com"],
+  "max_untrusted_chars": 20000,
+  "purposes": {
+    "notice_explain": {"roles": ["owner", "ca"], "external": true, "untrusted": ["notice"],
+                       "response_keys": ["explain_en", "explain_hi", "explain_mr", "draft_reply"]},
+    "owner_assist":   {"roles": ["owner"], "external": true, "untrusted": ["question"], "response_keys": ["answer"]},
+    "bill_extract":   {"roles": ["owner", "ca"], "external": false, "untrusted": ["image"],
+                       "_why": "Bill photos hold GSTINs, names and addresses and cannot be masked like text, so they never leave the device."},
+    "triage_explain": {"roles": ["officer"], "external": false, "_why": "Fraud-risk features and linked GSTINs never leave DHAAGA."},
+    "karigar_share":  {"roles": ["dic"], "external": false, "requires_consent": true,
+                       "_why": "Karigar details reach the DIC only with the worker's consent, and never an outside AI."}
+  },
+  "identifiers": {
+    "gstin": "pseudonymise", "pan": "pseudonymise", "unit_code": "pseudonymise", "reference": "pseudonymise",
+    "party": "pseudonymise", "invoice": "pseudonymise",
+    "aadhaar": "redact", "phone": "redact", "email": "redact", "ifsc": "redact", "bank_account": "redact", "upi": "redact",
+    "secret": "block"
+  },
+  "injection": {"block_at": 0.8, "review_at": 0.5},
+  "slm": {"required_in_strict": true, "min_confidence": 0.6, "timeout_s": 25},
+  "tenants": {"ca_clients": {"ca-1": ["A-*"]}},
+  "demo": {"reset_roles": ["ca", "officer", "dic"]},
+  "rate_limits": {"login": [8, 60], "ai": [20, 60]}
+}

@@ -96,7 +96,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
         <div className="border-t border-line p-4 text-sm">
           <div className="font-medium text-indigo">{user.name}</div>
           <div className="mb-3 text-ink-2">{ROLE_NAME[user.role]}{user.unit_id ? `, unit ${user.unit_id}` : ""}</div>
-          <ResetDemo />
+          {user.role !== "owner" && <ResetDemo />}
           <button onClick={() => { signOut(); router.replace("/login"); }} className="flex items-center gap-2 text-indigo hover:underline"><LogOut size={15} aria-hidden="true" />Sign out</button>
         </div>
       </aside>
@@ -113,7 +113,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
         <main className="min-w-0 flex-1">{children}</main>
         <footer className="flex flex-wrap items-start justify-between gap-3 px-4 py-4 text-xs text-ink-2 lg:px-8">
           <span>Synthetic data only. All GSTINs starting 27DEMO are fake.</span>
-          <span className="text-sm lg:hidden"><ResetDemo /></span>
+          {user.role !== "owner" && <span className="text-sm lg:hidden"><ResetDemo /></span>}
         </footer>
       </div>
 

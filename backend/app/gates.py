@@ -14,6 +14,7 @@ EXPLAIN (for Q&A):
 from psycopg.types.json import Jsonb
 
 from app import ledger
+from app.security import policy
 
 
 class GateError(Exception):
@@ -77,6 +78,8 @@ def decide(cur, case_id: int, user_id: str, decision: str, note: str | None = No
         raise GateError(403, f"Only a {gate['role']} can decide this case; you are {user['role']}")
     if gate["own_unit"] and user["unit_id"] != case["unit_id"]:
         raise GateError(403, "Only this unit's own owner can approve its return")
+    if not policy.may_act_for_unit(user, case["unit_id"]):
+        raise GateError(403, "That unit belongs to someone else")
     cur.execute("SELECT 1 FROM approvals WHERE case_id=%s AND user_id=%s", (case_id, user_id))
     if cur.fetchone():
         raise GateError(409, "You have already decided this case (one person, one key)")
@@ -112,6 +115,10 @@ def edit_draft(cur, case_id: int, user_id: str, draft: str) -> dict:
         raise GateError(409, "Only an open notice reply can be edited")
     if user["role"] != "ca":
         raise GateError(403, "Only a CA can edit the reply")
+    if not policy.may_act_for_unit(user, case["unit_id"]):
+        raise GateError(403, "That unit belongs to someone else")
+    if len(draft) > 20_000:
+        raise GateError(413, "Reply too long")
     payload = dict(case["payload"])
     before = payload.get("draft_reply", "")
     payload["draft_reply"] = draft
